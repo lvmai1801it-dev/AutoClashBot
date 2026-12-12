@@ -4,6 +4,7 @@ from pathlib import Path
 
 from core.lifecycle import Lifecycle
 from core.loop import run_loop
+from device.capture import Capture
 from device.memu import Device
 from system.config import Config
 from system.logger import configure
@@ -33,18 +34,34 @@ def main() -> int:
     log = logging.getLogger("coc.CORE")
     log.info("S: Start | P: Pause | R: Resume | T: Stop | Q: Quit")
     device = Device(config.memuc_path, config.memu_index)
+    capture = Capture()
 
     def prepare_device() -> bool:
         try:
-            device.check()
+            capture.prepare(device.check().render)
         except (OSError, RuntimeError) as error:
-            logging.getLogger("coc.DEVICE").error("%s", error)
+            capture.close()
+            logging.getLogger("coc.CAPTURE").error("%s", error)
             return False
         return True
 
-    lifecycle = Lifecycle(prepare=prepare_device, cleanup=device.close)
+    def capture_step() -> None:
+        try:
+            frame = capture.grab(device.check().render)
+        except BaseException:
+            capture.close()
+            raise
+        log.debug("Frame %d, %.3f ms", frame.id, frame.duration_ns / 1_000_000)
+
+    def stop_device() -> None:
+        try:
+            capture.close()
+        finally:
+            device.close()
+
+    lifecycle = Lifecycle(prepare=prepare_device, cleanup=stop_device)
     try:
-        run_loop(lifecycle, device.check, read_key, config.loop_interval_ms)
+        run_loop(lifecycle, capture_step, read_key, config.loop_interval_ms)
     except KeyboardInterrupt:
         log.info("Đã nhận Ctrl+C")
     finally:

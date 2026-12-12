@@ -1,4 +1,4 @@
-# AutoClashBot: M2 Device Manager
+# AutoClashBot: M3 Screen Capture
 
 Chạy trên Windows 10/11 với **Python 3.12 x64**. Script ưu tiên Python Launcher;
 nếu launcher không thấy Python, thử đường dẫn cài theo người dùng mặc định.
@@ -50,5 +50,7 @@ Sau khi chạy `run.bat`, kiểm thử bằng `.venv\Scripts\python.exe -B -m un
 Xem [hướng dẫn test](tests/README.md) và [kế hoạch gốc](Ke_hoach_A_Core_v1.3.md).
 Không đưa `.venv`, `__pycache__`, `coc_core.log*` lên Git.
 
-M2 chỉ quản lý giả lập trên Windows: chưa chụp ảnh, không gửi thao tác
-vào game, không có ADB, OCR, GUI hoặc watchdog.
+M3 chụp client render MEmu bằng BitBlt vào DIB 32-bit top-down trong RAM.
+Mỗi frame BGRX có stride 3.440 byte; X không phải alpha đáng tin cậy.
+Core giữ nhịp mặc định 500 ms, không ghi ảnh mỗi vòng, không chụp khi Pause.
+Ứng dụng không gửi thao tác vào game, không dùng ADB, OCR, GUI hoặc watchdog.
