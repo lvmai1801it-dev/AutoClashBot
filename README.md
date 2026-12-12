@@ -54,3 +54,17 @@ M3 chụp client render MEmu bằng BitBlt vào DIB 32-bit top-down trong RAM.
 Mỗi frame BGRX có stride 3.440 byte; X không phải alpha đáng tin cậy.
 Core giữ nhịp mặc định 500 ms, không ghi ảnh mỗi vòng, không chụp khi Pause.
 Ứng dụng không gửi thao tác vào game, không dùng ADB, OCR, GUI hoặc watchdog.
+
+## M4: Primitive input (chưa nghiệm thu)
+
+Core hiện khóa input: MEmu Qt giữ quyền bắt chuột trong lúc nhận DOWN.
+Console vẫn chỉ điều khiển vòng chụp, không gửi thao tác.
+Xem [báo cáo M4](docs/M4_Input_Controller_Report.md) để biết điều kiện cần sửa.
+
+Khi được nghiệm thu, `main.input_for(device, lifecycle)` sẽ cấp `click(x, y)`,
+`long_press(x, y, duration_ms)` và `swipe(x1, y1, x2, y2, duration_ms)`
+khi Core RUNNING và Device đã sẵn sàng. Input dùng tọa độ client 860x732
+của Render HWND đã xác minh; không có lệnh input trong console.
+Có thể truyền `cancelled` để kiểm tra yêu cầu hủy trong lúc giữ hoặc vuốt.
+Kết quả `True` chỉ xác nhận Windows đã xử lý thông điệp, không xác nhận
+Android hoặc game đã thực hiện hành động. Không tự gửi lại nếu kết quả chưa rõ.

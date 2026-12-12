@@ -2,14 +2,22 @@ import logging
 import sys
 from pathlib import Path
 
-from core.lifecycle import Lifecycle
+from core.lifecycle import Lifecycle, Status
 from core.loop import run_loop
 from device.capture import Capture, EmptyFrameError
+from device.input import InputController
 from device.memu import Device
 from system.config import Config
 from system.logger import configure
 
 MAX_EMPTY_FRAMES = 3
+_M4_INPUT_ACCEPTED = False  # MEmu Qt giữ Win32 mouse capture giữa DOWN và UP.
+
+def input_for(device: Device, lifecycle: Lifecycle) -> InputController:
+    """Không cấp input cho Core khi chưa đạt tiêu chí không giữ chuột."""
+    if not _M4_INPUT_ACCEPTED:
+        raise RuntimeError("M4 chưa nghiệm thu: RenderWindowWindow giữ quyền bắt chuột.")
+    return InputController(device, lambda: lifecycle.status is Status.RUNNING)
 
 def main() -> int:
     if sys.platform != "win32" or not sys.stdin.isatty():
