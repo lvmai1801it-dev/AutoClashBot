@@ -16,13 +16,15 @@ class Status(StrEnum):
     ERROR = "ERROR"
 
 class Lifecycle:
-    def __init__(self, timestamp=wall_now, elapsed_clock=now):
+    def __init__(self, timestamp=wall_now, elapsed_clock=now, *, prepare=None, cleanup=None):
         self.status = Status.STOPPED
         self.session: Session | None = None
         self._timestamp = timestamp
         self._clock = elapsed_clock
         self._started_at = 0.0
         self._loop_active = False
+        self._prepare = prepare
+        self._cleanup = cleanup
 
     def claim_loop(self) -> None:
         if self._loop_active:
@@ -37,7 +39,7 @@ class Lifecycle:
         self.status = status
 
     def start(self) -> None:
-        if self.status is Status.STOPPED:
+        if self.status is Status.STOPPED and (self._prepare is None or self._prepare()):
             session = Session(started_at=self._timestamp())
             self._started_at = self._clock()
             self._change(Status.STARTING)
@@ -50,7 +52,7 @@ class Lifecycle:
             self._change(Status.PAUSED)
 
     def resume(self) -> None:
-        if self.status is Status.PAUSED:
+        if self.status is Status.PAUSED and (self._prepare is None or self._prepare()):
             self._change(Status.RUNNING)
 
     def stop(self) -> None:
@@ -64,6 +66,8 @@ class Lifecycle:
                     session.id, session.iterations, session.errors, self._clock() - self._started_at,
                 )
             self._change(Status.STOPPED)
+            if self._cleanup is not None:
+                self._cleanup()
 
     def fail(self, error: Exception) -> None:
         if self.status is Status.RUNNING and self.session is not None:

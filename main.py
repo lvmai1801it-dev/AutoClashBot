@@ -4,11 +4,9 @@ from pathlib import Path
 
 from core.lifecycle import Lifecycle
 from core.loop import run_loop
+from device.memu import Device
 from system.config import Config
 from system.logger import configure
-
-def idle_step() -> None:
-    """M1 chỉ kiểm tra vòng đời, không thực hiện nghiệp vụ game."""
 
 def main() -> int:
     if sys.platform != "win32" or not sys.stdin.isatty():
@@ -26,13 +24,27 @@ def main() -> int:
             return ""
         return key
 
-    config = Config()
+    try:
+        config = Config.from_env()
+    except ValueError as error:
+        print(f"Cấu hình không hợp lệ: {error}", file=sys.stderr)
+        return 2
     configure(config, Path(__file__).with_name("coc_core.log"))
     log = logging.getLogger("coc.CORE")
     log.info("S: Start | P: Pause | R: Resume | T: Stop | Q: Quit")
-    lifecycle = Lifecycle()
+    device = Device(config.memuc_path, config.memu_index)
+
+    def prepare_device() -> bool:
+        try:
+            device.check()
+        except (OSError, RuntimeError) as error:
+            logging.getLogger("coc.DEVICE").error("%s", error)
+            return False
+        return True
+
+    lifecycle = Lifecycle(prepare=prepare_device, cleanup=device.close)
     try:
-        run_loop(lifecycle, idle_step, read_key, config.loop_interval_ms)
+        run_loop(lifecycle, device.check, read_key, config.loop_interval_ms)
     except KeyboardInterrupt:
         log.info("Đã nhận Ctrl+C")
     finally:

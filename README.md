@@ -1,4 +1,4 @@
-# CoC Core: M1 Foundation
+# AutoClashBot: M2 Device Manager
 
 Chạy trên Windows 10/11 với **Python 3.12 x64**. Script ưu tiên Python Launcher;
 nếu launcher không thấy Python, thử đường dẫn cài theo người dùng mặc định.
@@ -12,6 +12,18 @@ thư viện ngoài. Mở ứng dụng ở **STOPPED**.
 | R | Resume phiên đang tạm dừng |
 | T | Stop phiên, có thể Start lại |
 | Q / Ctrl+C | Thoát sạch |
+
+## MEmu
+
+Mở sẵn MEmu và chỉnh vùng nội dung Android đúng **860×732**. Nhấn S để xác
+minh giả lập; nếu lỗi, sửa điều kiện rồi thử lại. Nhấn P giữ nguyên phiên;
+R xác minh cửa sổ trước khi tiếp tục; T không đóng MEmu. Nếu mất HWND,
+ứng dụng thử tìm lại một lần cho đúng instance; nếu thất bại, nhấn T rồi S.
+
+Chỉ cần đặt biến môi trường khi máy không tự tìm thấy MEMUC hoặc có nhiều
+máy ảo đang chạy: `AUTOCLASH_MEMUC` là đường dẫn tuyệt đối tới `memuc.exe`;
+`AUTOCLASH_MEMU_INDEX` là index từ `memuc listvms`. Không tự khởi động,
+tắt, thu nhỏ hay đổi độ phân giải của MEmu.
 
 ## Luồng chạy và file
 
@@ -30,11 +42,13 @@ phiên đang lỗi rồi S nếu muốn bắt đầu lại.
 | `system/config.py` | Cấu hình và xác thực |
 | `system/logger.py` | Log console, log UTF-8 xoay tối đa 5 tệp × 5 MiB |
 | `system/clock.py` | Mốc thời gian có múi giờ và đồng hồ đơn điệu |
-| `tests/` | Kiểm thử vòng đời/vòng lặp, không cần MEmu |
+| `device/memu.py` | Tìm MEMUC, chọn instance và quản lý bộ nhớ đệm HWND |
+| `device/window.py` | Xác minh PID, cửa sổ render và vùng client bằng Win32 |
+| `tests/` | Kiểm thử vòng đời, vòng lặp và Device, không cần MEmu |
 
 Sau khi chạy `run.bat`, kiểm thử bằng `.venv\Scripts\python.exe -B -m unittest discover -s tests -v`.
 Xem [hướng dẫn test](tests/README.md) và [kế hoạch gốc](Ke_hoach_A_Core_v1.3.md).
 Không đưa `.venv`, `__pycache__`, `coc_core.log*` lên Git.
 
-Chưa triển khai Device, MEmu, ADB, Win32 capture, Vision, OCR, GUI,
-nghiệp vụ game, lịch, lưu phiên hoặc watchdog. M1 dừng ở console.
+M2 chỉ quản lý giả lập trên Windows: chưa chụp ảnh, không gửi thao tác
+vào game, không có ADB, OCR, GUI hoặc watchdog.

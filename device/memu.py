@@ -1,0 +1,152 @@
+"""Tìm MEMUC, chọn máy ảo và giữ cửa sổ của đúng instance."""
+import csv
+import logging
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from device.window import Windows
+
+log = logging.getLogger("coc.DEVICE")
+
+@dataclass(frozen=True)
+class Instance:
+    index: int
+    name: str
+    main_hwnd: int
+    running: bool
+    pid: int
+
+def _install_roots():
+    if os.name == "nt":
+        import winreg
+
+        key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MEmu"
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+                try:
+                    with winreg.OpenKey(hive, key, access=winreg.KEY_READ | view) as handle:
+                        value, _ = winreg.QueryValueEx(handle, "InstallLocation")
+                    if isinstance(value, str) and value.strip():
+                        yield Path(os.path.expandvars(value.strip().strip('"')))
+                except OSError:
+                    continue
+    for key in ("MEmu_Path", "ProgramFiles", "ProgramFiles(x86)"):
+        value = os.environ.get(key)
+        if value:
+            root = Path(value)
+            yield root if key == "MEmu_Path" else root / "Microvirt"
+
+def find_memuc(configured: str | None = None) -> Path:
+    if configured is not None:
+        path = Path(configured).expanduser()
+        if not path.is_absolute() or path.name.lower() != "memuc.exe" or not path.is_file():
+            raise RuntimeError("Đường dẫn MEMUC đã cấu hình không phải tệp memuc.exe hợp lệ.")
+        return path
+
+    found = shutil.which("memuc.exe")
+    if found:
+        return Path(found).absolute()
+    for root in _install_roots():
+        if root.is_absolute():
+            for path in (root / "memuc.exe", root / "MEmu" / "memuc.exe"):
+                if path.is_file():
+                    return path
+    raise RuntimeError("Không tìm thấy memuc.exe. Kiểm tra cài đặt MEmu hoặc đặt AUTOCLASH_MEMUC.")
+
+def parse_instances(output: str) -> list[Instance]:
+    instances = {}
+    try:
+        for row in csv.reader(output.splitlines(), strict=True):
+            if not row or (len(row) == 1 and not row[0].strip()):
+                continue
+            index, name, hwnd, running, pid = (value.strip() for value in row)
+            number = int(index)
+            handle = int(hwnd, 16) if hwnd.lower().startswith("0x") else int(hwnd)
+            process = int(pid)
+            if (number < 0 or number in instances or not name or
+                    running not in ("0", "1") or min(handle, process) < 0):
+                raise ValueError
+            instances[number] = Instance(number, name, handle, running == "1", process)
+    except (csv.Error, ValueError) as error:
+        raise RuntimeError("Đầu ra MEMUC listvms sai định dạng hoặc trùng index.") from error
+    return list(instances.values())
+
+def list_instances(memuc: Path) -> list[Instance]:
+    try:
+        result = subprocess.run(
+            [str(memuc), "listvms"], cwd=memuc.parent, capture_output=True,
+            timeout=1.5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("MEMUC listvms quá thời hạn 1,5 giây.") from error
+    except OSError as error:
+        raise RuntimeError("Không chạy được MEMUC listvms.") from error
+    if result.returncode:
+        raise RuntimeError(f"MEMUC listvms thất bại (mã {result.returncode}).")
+    try:
+        output = result.stdout.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            output = result.stdout.decode("mbcs" if os.name == "nt" else "utf-8")
+        except UnicodeDecodeError as error:
+            raise RuntimeError("Không giải mã được đầu ra MEMUC listvms.") from error
+    instances = parse_instances(output)
+    if not instances:
+        raise RuntimeError("MEMUC listvms không trả về máy ảo nào.")
+    return instances
+
+def select_instance(instances: list[Instance], index: int | None) -> Instance:
+    if index is not None:
+        selected = next((vm for vm in instances if vm.index == index), None)
+        if selected is None:
+            raise RuntimeError(f"Không tìm thấy instance MEmu index {index}.")
+        if not selected.running:
+            raise RuntimeError(f"Instance MEmu index {index} đang tắt.")
+        return selected
+    running = [vm for vm in instances if vm.running]
+    if not running:
+        raise RuntimeError("Không có máy ảo MEmu nào đang chạy.")
+    if len(running) != 1:
+        indices = ", ".join(str(vm.index) for vm in running)
+        raise RuntimeError(f"Nhiều máy ảo đang chạy ({indices}); hãy đặt AUTOCLASH_MEMU_INDEX.")
+    return running[0]
+
+class Device:
+    def __init__(self, memuc_path=None, index=None, windows=None):
+        self.memuc_path = memuc_path
+        self.index = index
+        self.windows = windows
+        self.close()
+
+    def close(self) -> None:
+        # HWND là tham chiếu mượn, không đóng cửa sổ hay tiến trình MEmu.
+        self.memuc = self.instance = self.window = None
+
+    def check(self):
+        if self.window is not None:
+            try:
+                self.window = self.windows.validate(self.window, self.instance.pid)
+                return self.window
+            except RuntimeError:
+                self.window = None
+                log.warning("Cửa sổ MEmu không còn hợp lệ; xác minh lại đúng instance một lần.")
+
+        if self.memuc is None:
+            log.info("Đang tìm MEmu.")
+            self.memuc = find_memuc(self.memuc_path)
+            log.info("Đã tìm thấy MEMUC.")
+        instances = list_instances(self.memuc)
+        log.info("Phát hiện %d máy ảo đang chạy.", sum(vm.running for vm in instances))
+        pinned = self.instance
+        vm = select_instance(instances, pinned.index if pinned else self.index)
+        if pinned is not None and pinned.name != vm.name:
+            raise RuntimeError(f"Instance index {vm.index} đã đổi tên; không tự chuyển máy ảo.")
+        if self.windows is None:
+            self.windows = Windows()
+        window = self.windows.resolve(vm.pid, vm.main_hwnd)
+        self.instance, self.window = vm, window
+        log.info("Giả lập đã sẵn sàng: %s (index %d, PID %d).", vm.name, vm.index, vm.pid)
+        return window

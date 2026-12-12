@@ -1,0 +1,174 @@
+"""Đọc cửa sổ MEmu bằng Win32; không chụp ảnh hay gửi thao tác."""
+import ctypes as ct
+import logging
+import re
+from contextlib import contextmanager
+from ctypes import wintypes as w
+from dataclasses import dataclass, replace
+
+log = logging.getLogger("coc.WINDOW")
+GAME_SIZE = (860, 732)
+QT_CLASS = re.compile(r"Qt[0-9]+QWindow(?:Icon)?")
+RENDER_NAMES = ("RenderWindowWindow", "RenderWindow")
+
+@dataclass(frozen=True)
+class Window:
+    main: int
+    render: int
+    render_class: str
+    outer_size: tuple[int, int] = (0, 0)
+    main_client: tuple[int, int] = (0, 0)
+    render_size: tuple[int, int] = (0, 0)
+    origin: tuple[int, int] = (0, 0)
+    dpi: int = 0
+
+class Windows:
+    def __init__(self):
+        try:
+            self._api = ct.WinDLL("user32", use_last_error=True)
+            self._callback = ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+            for name, result, args in (
+                ("EnumWindows", w.BOOL, (self._callback, w.LPARAM)),
+                ("EnumChildWindows", w.BOOL, (w.HWND, self._callback, w.LPARAM)),
+                ("GetWindowThreadProcessId", w.DWORD, (w.HWND, ct.POINTER(w.DWORD))),
+                ("GetClassNameW", ct.c_int, (w.HWND, w.LPWSTR, ct.c_int)),
+                ("GetWindowTextW", ct.c_int, (w.HWND, w.LPWSTR, ct.c_int)),
+                ("GetAncestor", w.HWND, (w.HWND, w.UINT)),
+                ("IsChild", w.BOOL, (w.HWND, w.HWND)),
+                ("IsWindowVisible", w.BOOL, (w.HWND,)),
+                ("IsIconic", w.BOOL, (w.HWND,)),
+                ("GetClientRect", w.BOOL, (w.HWND, ct.POINTER(w.RECT))),
+                ("GetWindowRect", w.BOOL, (w.HWND, ct.POINTER(w.RECT))),
+                ("ClientToScreen", w.BOOL, (w.HWND, ct.POINTER(w.POINT))),
+                ("GetDpiForWindow", w.UINT, (w.HWND,)),
+                ("SetThreadDpiAwarenessContext", w.HANDLE, (w.HANDLE,)),
+            ):
+                function = getattr(self._api, name)
+                function.restype, function.argtypes = result, args
+        except (AttributeError, OSError) as error:
+            raise RuntimeError("Không có API Win32 quản lý cửa sổ/DPI cần thiết.") from error
+
+    @contextmanager
+    def _physical_pixels(self):
+        set_dpi = self._api.SetThreadDpiAwarenessContext
+        previous = set_dpi(-4) or set_dpi(-3)  # Per-monitor v2, rồi v1 trên Windows 10 cũ.
+        if not previous:
+            raise RuntimeError("Không thiết lập được ngữ cảnh DPI theo màn hình.")
+        try:
+            yield
+        finally:
+            set_dpi(previous)
+
+    def _handles(self, parent=None):
+        result = []
+        def collect(hwnd, _):
+            result.append(hwnd)
+            return True
+        callback = self._callback(collect)
+        if parent is None:
+            if not self._api.EnumWindows(callback, 0):
+                raise RuntimeError("Không liệt kê được cửa sổ Win32.")
+        else:
+            self._api.EnumChildWindows(parent, callback, 0)
+        return result
+
+    def _pid(self, hwnd):
+        pid = w.DWORD()
+        self._api.GetWindowThreadProcessId(hwnd, ct.byref(pid))
+        return pid.value
+
+    def _text(self, hwnd, *, title=False):
+        buffer = ct.create_unicode_buffer(256)
+        get = self._api.GetWindowTextW if title else self._api.GetClassNameW
+        get(hwnd, buffer, len(buffer))
+        return buffer.value
+
+    def _size(self, hwnd, *, outer=False):
+        rect = w.RECT()
+        get = self._api.GetWindowRect if outer else self._api.GetClientRect
+        if not get(hwnd, ct.byref(rect)):
+            raise RuntimeError("Không đọc được kích thước cửa sổ MEmu.")
+        return rect.right - rect.left, rect.bottom - rect.top
+
+    def _origin(self, hwnd):
+        point = w.POINT()
+        if not self._api.ClientToScreen(hwnd, ct.byref(point)):
+            raise RuntimeError("Không đọc được vị trí cửa sổ MEmu.")
+        return point.x, point.y
+
+    def _owns_main(self, hwnd, pid):
+        return (hwnd and self._pid(hwnd) == pid and
+                self._api.GetAncestor(hwnd, 2) == hwnd and  # GA_ROOT
+                self._api.IsWindowVisible(hwnd) and
+                QT_CLASS.fullmatch(self._text(hwnd)))
+
+    def _find_main(self, pid, hint):
+        if pid <= 0:
+            raise RuntimeError("MEMUC không cung cấp PID hợp lệ cho máy đang chạy.")
+        if self._owns_main(hint, pid):
+            return hint
+        matches = [hwnd for hwnd in self._handles() if self._owns_main(hwnd, pid)]
+        if len(matches) != 1:
+            raise RuntimeError("Không xác định được duy nhất HWND chính thuộc PID của instance MEmu.")
+        return matches[0]
+
+    def _find_render(self, main, pid):
+        children = [
+            (hwnd, self._text(hwnd, title=True))
+            for hwnd in self._handles(main)
+            if self._pid(hwnd) == pid and self._api.IsWindowVisible(hwnd)
+            and QT_CLASS.fullmatch(self._text(hwnd))
+        ]
+        matches = [hwnd for hwnd, name in children if name in RENDER_NAMES]
+        if not matches:
+            # Chỉ xét con Qt trực tiếp của khu nội dung đã nhận diện, không xét toolbar.
+            centers = [hwnd for hwnd, name in children if name == "CenterWidgetWindow"]
+            if len(centers) == 1:
+                matches = [
+                    hwnd for hwnd, name in children
+                    if self._api.GetAncestor(hwnd, 1) == centers[0]  # GA_PARENT
+                    and name not in ("LaunchWidgetClassWindow", "shapeToolBarWindow")
+                    and self._size(hwnd) == GAME_SIZE
+                ]
+        if len(matches) != 1:
+            raise RuntimeError("Không xác định được duy nhất HWND vùng render MEmu.")
+        return matches[0]
+
+    def resolve(self, pid, hint) -> Window:
+        with self._physical_pixels():
+            main = self._find_main(pid, hint)
+            render = self._find_render(main, pid)
+            window = self._validate(Window(main, render, self._text(render)), pid)
+        log.info(
+            "Main HWND: 0x%X (%dx%d, client %dx%d) | Render HWND: 0x%X (%s) "
+            "| Vị trí: (%d, %d) | DPI: %d | Vùng game: %dx%d",
+            main, *window.outer_size, *window.main_client, render, window.render_class,
+            *window.origin, window.dpi, *window.render_size,
+        )
+        return window
+
+    def validate(self, window: Window, pid: int) -> Window:
+        with self._physical_pixels():
+            return self._validate(window, pid)
+
+    def _validate(self, window, pid):
+        main, render = window.main, window.render
+        if (pid <= 0 or not self._owns_main(main, pid) or self._api.IsIconic(main)
+                or self._pid(render) != pid or not self._api.IsChild(main, render)
+                or not self._api.IsWindowVisible(render)
+                or self._text(render) != window.render_class):
+            raise RuntimeError("HWND MEmu không hợp lệ, bị ẩn/thu nhỏ hoặc không còn thuộc instance.")
+        size = self._size(render)
+        if size != GAME_SIZE:
+            raise RuntimeError(f"Vùng render đo được {size[0]}x{size[1]}, cần đúng 860x732.")
+        origin = self._origin(render)
+        main_origin = self._origin(main)
+        main_size = self._size(main)
+        for start, length, base, span in zip(origin, size, main_origin, main_size):
+            if not base <= start <= base + span - length:
+                raise RuntimeError("Vùng render nằm ngoài vùng client của MEmu.")
+        dpi = self._api.GetDpiForWindow(render)
+        if not dpi:
+            raise RuntimeError("Không đọc được DPI cửa sổ render MEmu.")
+        return replace(window, outer_size=self._size(main, outer=True), main_client=main_size,
+                       render_size=size, origin=origin, dpi=dpi)
