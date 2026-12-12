@@ -38,9 +38,10 @@ def run_loop(
     controls = {"s": lifecycle.start, "p": lifecycle.pause,
                 "r": lifecycle.resume, "t": lifecycle.stop}
     interval = interval_ms / 1000
-    next_tick = clock()
-    ticks = 0
+    lifecycle.claim_loop()
     try:
+        next_tick = clock()
+        ticks = 0
         while max_ticks is None or ticks < max_ticks:
             key = read_key().lower()
             if key == "q":
@@ -58,4 +59,7 @@ def run_loop(
             if max_ticks is None or ticks < max_ticks:
                 wait(min(0.05, max(0.001, next_tick - clock())))
     finally:
-        lifecycle.stop()
+        try:
+            lifecycle.stop()
+        finally:
+            lifecycle.release_loop()

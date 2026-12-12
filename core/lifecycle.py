@@ -2,9 +2,10 @@ import logging
 from enum import StrEnum
 
 from state.session import Session
-from system.clock import wall_now
+from system.clock import now, wall_now
 
 log = logging.getLogger("coc.LIFECYCLE")
+session_log = logging.getLogger("coc.SESSION")
 
 class Status(StrEnum):
     STOPPED = "STOPPED"
@@ -15,10 +16,21 @@ class Status(StrEnum):
     ERROR = "ERROR"
 
 class Lifecycle:
-    def __init__(self, timestamp=wall_now):
+    def __init__(self, timestamp=wall_now, elapsed_clock=now):
         self.status = Status.STOPPED
         self.session: Session | None = None
         self._timestamp = timestamp
+        self._clock = elapsed_clock
+        self._started_at = 0.0
+        self._loop_active = False
+
+    def claim_loop(self) -> None:
+        if self._loop_active:
+            raise RuntimeError("run_loop đã chạy trên Lifecycle này; không thể gọi lồng.")
+        self._loop_active = True
+
+    def release_loop(self) -> None:
+        self._loop_active = False
 
     def _change(self, status: Status) -> None:
         log.info("%s → %s", self.status, status)
@@ -27,9 +39,11 @@ class Lifecycle:
     def start(self) -> None:
         if self.status is Status.STOPPED:
             session = Session(started_at=self._timestamp())
+            self._started_at = self._clock()
             self._change(Status.STARTING)
             self.session = session
             self._change(Status.RUNNING)
+            session_log.info("Bắt đầu phiên %s", session.id[:8])
 
     def pause(self) -> None:
         if self.status is Status.RUNNING:
@@ -42,8 +56,13 @@ class Lifecycle:
     def stop(self) -> None:
         if self.status in (Status.RUNNING, Status.PAUSED, Status.ERROR):
             self._change(Status.STOPPING)
-            if self.session is not None:
-                self.session.ended_at = self._timestamp()
+            session = self.session
+            if session is not None:
+                session.ended_at = self._timestamp()
+                session_log.info(
+                    "Kết thúc phiên %s | Vòng hoàn thành: %d | Lỗi: %d | Thời gian: %.3f giây",
+                    session.id, session.iterations, session.errors, self._clock() - self._started_at,
+                )
             self._change(Status.STOPPED)
 
     def fail(self, error: Exception) -> None:

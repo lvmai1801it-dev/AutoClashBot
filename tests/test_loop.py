@@ -58,8 +58,37 @@ class LoopTests(unittest.TestCase):
         self.assertIs(self.app.status, Status.STOPPED)
         self.assertIsNotNone(self.app.session.ended_at)
 
-    def test_interrupt_cleans_up(self):
+    def test_rejects_nested_loop_without_stopping_outer_session(self):
+        inner = Mock()
+        rejections = []
+        observed = []
+        session = self.app.session
+
+        def outer():
+            try:
+                self.loop(inner, lambda: "", 1)
+            except RuntimeError as error:
+                rejections.append(str(error))
+            observed.append((self.app.status, self.app.session is session, session.ended_at))
+
+        self.loop(outer, lambda: "", 2)
+        self.assertEqual(len(rejections), 2)
+        self.assertTrue(all("run_loop" in message for message in rejections))
+        self.assertEqual(observed, [(Status.RUNNING, True, None)] * 2)
+        self.assertEqual(session.iterations, 2)
+        inner.assert_not_called()
+
+    def test_can_run_again_after_quit(self):
+        self.loop(Mock(), lambda: "q")
+        step = Mock()
+        self.loop(step, lambda: "s", 1)
+        step.assert_called_once()
+
+    def test_interrupt_cleans_up_and_allows_another_loop(self):
         with self.assertRaises(KeyboardInterrupt):
             self.loop(Mock(side_effect=KeyboardInterrupt), lambda: "")
         self.assertIs(self.app.status, Status.STOPPED)
         self.assertIsNotNone(self.app.session.ended_at)
+        step = Mock()
+        self.loop(step, lambda: "s", 1)
+        step.assert_called_once()
