@@ -32,6 +32,7 @@ class Windows:
             for name, result, args in (
                 ("EnumWindows", w.BOOL, (self._callback, w.LPARAM)),
                 ("EnumChildWindows", w.BOOL, (w.HWND, self._callback, w.LPARAM)),
+                ("FindWindowExW", w.HWND, (w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR)),
                 ("GetWindowThreadProcessId", w.DWORD, (w.HWND, ct.POINTER(w.DWORD))),
                 ("GetClassNameW", ct.c_int, (w.HWND, w.LPWSTR, ct.c_int)),
                 ("GetWindowTextW", ct.c_int, (w.HWND, w.LPWSTR, ct.c_int)),
@@ -114,6 +115,12 @@ class Windows:
             raise RuntimeError("Không xác định được duy nhất HWND chính thuộc PID của instance MEmu.")
         return matches[0]
 
+    def _has_render_surface(self, hwnd, origin):
+        # MEmu thật đặt surface subWin/sub vừa khít ngay dưới wrapper Qt.
+        surface = self._api.FindWindowExW(hwnd, None, "subWin", "sub")
+        return (surface and self._api.IsWindowVisible(surface) and self._pid(surface)
+                and self._size(surface) == GAME_SIZE and self._origin(surface) == origin)
+
     def _find_render(self, main, pid):
         children = [
             (hwnd, self._text(hwnd, title=True))
@@ -132,8 +139,8 @@ class Windows:
                 matches = [
                     (hwnd, name, centers[0]) for hwnd, name in children
                     if self._api.GetAncestor(hwnd, 1) == centers[0]  # GA_PARENT
-                    and name not in ("LaunchWidgetClassWindow", "shapeToolBarWindow")
                     and self._size(hwnd) == GAME_SIZE
+                    and self._has_render_surface(hwnd, self._origin(hwnd))
                 ]
         if len(matches) != 1:
             raise RuntimeError("Không xác định được duy nhất HWND vùng render MEmu.")
@@ -176,6 +183,8 @@ class Windows:
         if size != GAME_SIZE:
             raise RuntimeError(f"Vùng render đo được {size[0]}x{size[1]}, cần đúng 860x732.")
         origin = self._origin(render)
+        if window.render_title not in RENDER_NAMES and not self._has_render_surface(render, origin):
+            raise RuntimeError("Render Qt không có surface subWin hợp lệ.")
         main_origin = self._origin(main)
         main_size = self._size(main)
         for start, length, base, span in zip(origin, size, main_origin, main_size):

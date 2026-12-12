@@ -72,6 +72,7 @@ class WindowTests(unittest.TestCase):
         api.IsIconic.return_value = False
         api.IsWindowVisible.return_value = api.IsChild.return_value = True
         api.GetDpiForWindow.return_value = 96
+        api.FindWindowExW.return_value = 0
         self.window = Window(10, 20, "Qt5152QWindowIcon", "RenderWindowWindow", 10)
 
     def test_invalid_cached_hwnd(self):
@@ -105,6 +106,7 @@ class WindowTests(unittest.TestCase):
         )
 
     def test_qt_fallback_requires_content_parent(self):
+        self.windows._api.FindWindowExW.side_effect = lambda hwnd, *_: 40 if hwnd in (20, 21) else 0
         self.windows._handles.return_value = [19, 20, 21]
         self.windows._text.side_effect = lambda h, title=False: (
             {19: "CenterWidgetWindow", 20: "Surface", 21: "Toolbar"}.get(h, "") if title else "Qt5152QWindowIcon"
@@ -129,6 +131,7 @@ class WindowTests(unittest.TestCase):
                     self.windows.resolve(RUNNING.pid, 10)
 
     def test_fallback_accepts_untitled_qt_child_of_live_layout(self):
+        self.windows._api.FindWindowExW.side_effect = lambda hwnd, *_: 40 if hwnd == 20 else 0
         self.windows._handles.return_value = [19, 20]
         parent = {20: 19}
         titles = {19: "CenterWidgetWindow", 20: ""}
@@ -147,6 +150,22 @@ class WindowTests(unittest.TestCase):
         parent[20] = 19
         titles[19] = "MainWindowWindow"
         with self.assertRaisesRegex(RuntimeError, "không còn là vùng nội dung"):
+            self.windows.validate(cached, RUNNING.pid)
+
+    def test_settings_window_without_surface_is_not_render(self):
+        titles = {19: "CenterWidgetWindow", 20: "SettingsWindow"}
+        self.windows._handles.return_value = [19, 20]
+        self.windows._api.GetAncestor.side_effect = lambda h, flag: 19 if h == 20 else 10
+        self.windows._text.side_effect = lambda h, title=False: (
+            titles.get(h, "") if title else "Qt5152QWindowIcon"
+        )
+        with self.assertRaisesRegex(RuntimeError, "duy nhất HWND vùng render"):
+            self.windows.resolve(RUNNING.pid, 10)
+        titles[20] = ""
+        self.windows._api.FindWindowExW.return_value = 40
+        cached = self.windows.resolve(RUNNING.pid, 10)
+        self.windows._api.FindWindowExW.return_value = 0
+        with self.assertRaisesRegex(RuntimeError, "không có surface subWin"):
             self.windows.validate(cached, RUNNING.pid)
 
     def test_reused_render_handle_triggers_recovery_on_same_instance(self):
