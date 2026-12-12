@@ -1,10 +1,10 @@
 # M3 – Nghiệm thu Screen Capture Engine
 
-**Kết luận: M3 = NOT ACCEPTED. Capture và benchmark đạt; chưa nghiệm thu hết vì chưa thử di chuyển/thu nhỏ trên cửa sổ đang được dùng.**
+**Kết luận: M3 PASS. Đã hoàn tất 24/24 ca kiểm thử trên cấu hình MEmu được đo; dừng tại M3 để review.**
 
 - Baseline M2.2: `3b21da7cc1ec873133526d31ee7b318eace326d4` (45 unit test).
 - Commit code được kiểm thử: `12133714c4c3701237a3255c8a7989988b6adf21`. Commit báo cáo không sửa code chạy.
-- Đo ngày 12/12/2026, UTC+07. Windows 10 Pro build 19045.6466, Python 3.12.10 x64, Ryzen 5 PRO 3400GE 4C/8T, RAM Windows báo 29,93 GiB, Radeon Vega 11, MEmu 9.5.6.1.
+- Đo ngày 12/12/2026, UTC+07; kiểm lại TEST-15/16 sau khi MEmu mất focus. Windows 10 Pro build 19045.6466, Python 3.12.10 x64, Ryzen 5 PRO 3400GE 4C/8T, RAM Windows báo 29,93 GiB, Radeon Vega 11, MEmu 9.5.6.1.
 - REAL = đo trên Windows/MEmu thật; MOCK = unit test mô phỏng; BLOCKED = chưa kiểm; FAIL = đã kiểm nhưng không đạt.
 
 ## 1. Nguồn ảnh và lựa chọn
@@ -79,8 +79,8 @@ Chạy đúng `Device.check()` và `Capture.grab()` của production trong harne
 | 12 | PASS | Win32 báo foreground khác MEmu; vẫn nhận ảnh đúng. |
 | 13 | PASS | Cửa sổ che nửa trái, nửa phải không bị che. 4/4 mẫu có nội dung khác nhau; mẫu ít giống baseline nhất vẫn khớp 92,99% RGB ở các điểm kiểm tra. |
 | 14 | PASS | Hit-test trái và phải đều trúng cửa sổ che toàn bộ. 10/10 mẫu khác nhau; độ khớp RGB mẫu thấp nhất với baseline 92,06%. Chuỗi ảnh thật vẫn thay đổi. |
-| 15 | BLOCKED | MEmu có focus trong lượt an toàn cuối, nên không chủ động thu nhỏ. Guard M2 xác minh IsIconic trước capture vẫn nguyên; không dùng kết quả đó thay kiểm thử minimized của M3. |
-| 16 | BLOCKED | Win32 báo MEmu đang là cửa sổ foreground trong hai lượt kiểm tra. Không giành focus hay tự dời cửa sổ đang được dùng. |
+| 15 | PASS | Thu nhỏ thật khi MEmu không có focus: ứng dụng từ chối HWND thu nhỏ, không trả ảnh cũ. Khôi phục đúng hình học và HWND, frame tiếp theo ID 4 sau ID 3; không đổi focus. |
+| 16 | PASS | Dời origin từ (997,80) tới (960,91); cùng HWND và khung 860×732. Cả 1.184 mẫu RGB khớp ảnh trước khi dời. Đã khôi phục vị trí gốc. |
 | 17 | PASS | `run.bat` PAUSED khoảng 4,04 s không tạo frame. |
 | 18 | PASS | Frame sau Resume ID 8, sau ID 7 trước Pause; cùng phiên. |
 | 19 | PASS | Stop thực tế đưa GDI 2→0. |
@@ -99,4 +99,4 @@ PNG bằng chứng ở thư mục kiểm thử tạm **trên máy local**. Khôn
 - 52 PASS (45 cũ + 7 mới), 0 FAIL/ERROR/SKIP; 0,065 s. MOCK kiểm timestamp/ID/độ phân giải, buffer không đổi sau close, không dùng stale frame, lỗi tạo GDI giữa chừng, exception/Ctrl+C, đổi HWND và Pause/Resume/Stop. Console dùng tăng DEBUG tạm để quan sát từng frame, không thay mặc định.
 - Code +259/−7: `device/capture.py` +123; `tests/test_capture.py` +110; `main.py` +21/−4; `README.md` +5/−3. Không dependency mới, thread, framework, factory, ADB, OCR, Vision, GUI hay gameplay; giữ nguyên M1/M2 ngoại trừ nối vòng capture trong Main. Docs là commit riêng.
 - Giới hạn: chỉ kiểm máy, phiên bản MEmu, cấu hình GPU/DPI này. MEmu thu nhỏ không bắt buộc trả ảnh; lỗi render không được trả frame cũ. Không ép MEmu tái tạo HWND; đường đổi HWND được unit test. Bộ kiểm tra ảnh đồng nhất không phải bộ nhận diện nội dung tổng quát. Không sửa câu hỏi batch CMD sau Ctrl+C.
-- Còn TEST-15/16 BLOCKED. Lượt thử lại cần MEmu đang chạy ở kích thước thật, để nguyên không thu nhỏ nhưng chuyển focus sang cửa sổ khác; sau đó kiểm dời vị trí và thu nhỏ tạm rồi khôi phục. Không gọi milestone này PASS chỉ dựa trên kết quả part đã đạt. Dừng M3 để review, không triển khai M4.
+- TEST-15/16 đã vượt qua trong lượt REAL sau khi MEmu không còn focus. Main có rect trước/sau là (996,48,1897,813), PID vẫn 18260; không reload hay can thiệp vào game. Không còn ca bắt buộc BLOCKED trên cấu hình đã thử. Dừng M3 để review, không triển khai M4.
