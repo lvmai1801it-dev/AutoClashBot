@@ -30,8 +30,8 @@ tắt, thu nhỏ hay đổi độ phân giải của MEmu.
 `run.bat → main.py → cấu hình/log → Lifecycle → vòng lặp → Session`.
 Mỗi nhịp kiểm tra phím; chỉ RUNNING mới chạy một vòng. Nhịp mặc định
 500 ms, thăm phím tối đa 50 ms giữa hai lần xử lý khi console rảnh.
-Lỗi một vòng chuyển ERROR và dừng chạy vòng mới. Nhấn T để kết thúc
-phiên đang lỗi rồi S nếu muốn bắt đầu lại.
+Frame đồng nhất bị bỏ qua ở hai vòng đầu; lần thứ ba liên tiếp hoặc lỗi kỹ
+thuật sẽ chuyển ERROR. Nhấn T rồi S để kết thúc phiên lỗi và bắt đầu lại.
 
 | File | Trách nhiệm |
 | --- | --- |

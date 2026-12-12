@@ -4,10 +4,12 @@ from pathlib import Path
 
 from core.lifecycle import Lifecycle
 from core.loop import run_loop
-from device.capture import Capture
+from device.capture import Capture, EmptyFrameError
 from device.memu import Device
 from system.config import Config
 from system.logger import configure
+
+MAX_EMPTY_FRAMES = 3
 
 def main() -> int:
     if sys.platform != "win32" or not sys.stdin.isatty():
@@ -35,25 +37,45 @@ def main() -> int:
     log.info("S: Start | P: Pause | R: Resume | T: Stop | Q: Quit")
     device = Device(config.memuc_path, config.memu_index)
     capture = Capture()
+    capture_log = logging.getLogger("coc.CAPTURE")
+    empty_frames = 0
 
     def prepare_device() -> bool:
+        nonlocal empty_frames
         try:
             capture.prepare(device.check().render)
         except (OSError, RuntimeError) as error:
             capture.close()
-            logging.getLogger("coc.CAPTURE").error("%s", error)
+            capture_log.error("%s", error)
             return False
+        empty_frames = 0
         return True
 
     def capture_step() -> None:
+        nonlocal empty_frames
         try:
-            frame = capture.grab(device.check().render)
+            hwnd = device.check().render
+            if hwnd != capture.hwnd:
+                empty_frames = 0
+            frame = capture.grab(hwnd)
+        except EmptyFrameError as error:
+            empty_frames += 1
+            if empty_frames == MAX_EMPTY_FRAMES:
+                capture.close()
+                raise RuntimeError(f"{empty_frames} frame bất thường liên tiếp: {error}") from None
+            capture_log.warning("Frame bất thường (%d/%d), bỏ qua.", empty_frames, MAX_EMPTY_FRAMES)
+            return
         except BaseException:
             capture.close()
             raise
+        if empty_frames:
+            empty_frames = 0
+            capture_log.info("Đã nhận lại frame hợp lệ.")
         log.debug("Frame %d, %.3f ms", frame.id, frame.duration_ns / 1_000_000)
 
     def stop_device() -> None:
+        nonlocal empty_frames
+        empty_frames = 0
         try:
             capture.close()
         finally:

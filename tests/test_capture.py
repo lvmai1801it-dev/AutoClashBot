@@ -1,10 +1,13 @@
 import ctypes as ct
+import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import main
 from core.lifecycle import Lifecycle, Status
-from core.loop import run_once
-from device.capture import BAD_OBJECT, Capture, SIZE
+from core.loop import run_loop, run_once
+from device.capture import BAD_OBJECT, Capture, EmptyFrameError, SIZE
 
 class CaptureTests(unittest.TestCase):
     def setUp(self):
@@ -57,10 +60,49 @@ class CaptureTests(unittest.TestCase):
     def test_blank_frame_cannot_reuse_previous_buffer(self):
         a = self.capture.grab(20)
         self.gdi.BitBlt.side_effect = lambda *args: True
-        with self.assertRaisesRegex(RuntimeError, "trống"):
+        with self.assertRaisesRegex(EmptyFrameError, "trống"):
             self.capture.grab(20)
+        self.gdi.CreateDIBSection.assert_called_once()
+        self.gdi.DeleteObject.assert_not_called()
         self.gdi.BitBlt.side_effect = self.draw
         self.assertEqual(self.capture.grab(20).id, a.id + 1)
+
+    def test_single_bgr_pixel_off_sample_is_valid(self):
+        def draw(*args):
+            self.storage[4 + 2] = 123
+            return True
+
+        self.gdi.BitBlt.side_effect = draw
+        self.assertEqual(self.capture.grab(20).pixels[6], 123)
+
+    def test_uniform_bgr_even_when_x_differs(self):
+        for word in (b"\\x00" * 4, b"\\xff" * 4, bytes((12, 87, 34, 0))):
+            for varies in (False, True):
+                with self.subTest(word=word, varies=varies):
+                    def draw(*args):
+                        ct.memmove(self.storage, word * (SIZE // 4), SIZE)
+                        if varies:
+                            self.storage[3] ^= 255
+                            self.storage[-1] ^= 255
+                        return True
+
+                    self.gdi.BitBlt.side_effect = draw
+                    with self.assertRaises(EmptyFrameError):
+                        self.capture.grab(20)
+        self.gdi.CreateDIBSection.assert_called_once()
+        self.gdi.DeleteObject.assert_not_called()
+
+    def test_content_at_edges_and_small_region(self):
+        for offsets in ((0,), (SIZE - 2,), (4, 8, 12), (4 * 503, 8 * 503, 12 * 503)):
+            with self.subTest(offsets=offsets):
+                def draw(*args):
+                    for offset in offsets:
+                        self.storage[offset] = 127
+                    return True
+
+                self.gdi.BitBlt.side_effect = draw
+                pixels = self.capture.grab(20).pixels
+                self.assertTrue(all(pixels[i] == 127 for i in offsets))
 
     def test_error_and_interrupt_release_source_and_gdi(self):
         for error in (RuntimeError("GDI lỗi"), KeyboardInterrupt()):
@@ -82,6 +124,22 @@ class CaptureTests(unittest.TestCase):
         self.capture.close()
         self.assertEqual(self.events, [("dc", 2), ("delete", 4)])
         self.user.GetDC.assert_not_called()
+
+    def test_dib_failure_and_missing_buffer_are_not_blank_frames(self):
+        with patch.object(self.gdi, "CreateDIBSection", return_value=0):
+            with self.assertRaisesRegex(RuntimeError, "DIB section") as caught:
+                self.capture.grab(20)
+            self.assertNotIsInstance(caught.exception, EmptyFrameError)
+        self.assertEqual(self.events, [("dc", 2)])
+
+        self.capture.prepare(20)
+        self.capture._bits.value = None
+        with self.assertRaisesRegex(RuntimeError, "Tài nguyên") as caught:
+            self.capture.grab(20)
+        self.assertNotIsInstance(caught.exception, EmptyFrameError)
+        self.assertIsNone(self.capture.hwnd)
+        self.gdi.BitBlt.assert_not_called()
+        self.gdi.DeleteObject.assert_called_once()
 
     def test_hwnd_change_releases_old_dib_and_keeps_frame_order(self):
         a = self.capture.grab(20)
@@ -108,3 +166,124 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(run_once(app, step))
         self.assertEqual(frames[-1].id, 3)
         app.stop()
+
+    def run_app(self, exercise):
+        device = Mock()
+        device.check.return_value = SimpleNamespace(render=20)
+        console = SimpleNamespace(kbhit=lambda: True, getwch=lambda: "s")
+        def drive(app, step, read_key, interval):
+            self.assertEqual(interval, 500)
+            try:
+                exercise(app, step, device, read_key)
+            finally:
+                app.stop()
+
+        with (patch.object(main, "Capture", return_value=self.capture),
+              patch.object(main, "Device", return_value=device),
+              patch.object(main, "run_loop", side_effect=drive),
+              patch.object(main, "configure"),
+              patch.object(main.logging, "shutdown"),
+              patch.object(main.sys, "platform", "win32"),
+              patch.object(main.sys, "stdin", Mock(isatty=lambda: True)),
+              patch.dict(sys.modules, {"msvcrt": console})):
+            self.assertEqual(main.main(), 0)
+
+    def test_main_skips_one_or_two_blanks_and_recovers_same_session(self):
+        def exercise(app, step, device, read_key):
+            app.start()
+            session = app.session
+            for frame_ids, misses in ((1, 1), (2, 2), (3, 1)):
+                self.gdi.BitBlt.side_effect = lambda *args: True
+                self.assertEqual(self.capture._id, frame_ids - 1)
+                for _ in range(misses):
+                    self.assertTrue(run_once(app, step))
+                    self.assertEqual(self.capture._id, frame_ids - 1)
+                self.gdi.BitBlt.side_effect = self.draw
+                self.assertTrue(run_once(app, step))
+                self.assertEqual(self.capture._id, frame_ids)
+                self.assertIs(app.session, session)
+                self.assertIs(app.status, Status.RUNNING)
+            self.gdi.CreateDIBSection.assert_called_once()
+            self.gdi.DeleteObject.assert_not_called()
+            self.assertEqual((session.iterations, session.errors, self.gdi.BitBlt.call_count), (7, 0, 7))
+
+        with self.assertLogs("coc.CAPTURE", "INFO") as logs:
+            self.run_app(exercise)
+        self.assertEqual(sum("Đã nhận lại frame hợp lệ" in m for m in logs.output), 3)
+        self.assertEqual(sum("bỏ qua" in m for m in logs.output), 4)
+
+    def test_main_third_blank_enters_error_and_releases_gdi(self):
+        def exercise(app, step, device, read_key):
+            app.start()
+            self.gdi.BitBlt.side_effect = lambda *args: True
+            self.assertTrue(run_once(app, step))
+            self.assertTrue(run_once(app, step))
+            self.assertFalse(run_once(app, step))
+            self.assertIs(app.status, Status.ERROR)
+            self.assertEqual((app.session.iterations, app.session.errors, self.capture._id), (2, 1, 0))
+            self.assertIn("3 frame bất thường liên tiếp", app.session.last_error)
+            self.assertFalse(run_once(app, step))
+            self.assertEqual(self.gdi.BitBlt.call_count, 3)
+            self.gdi.DeleteObject.assert_called_once()
+
+        with self.assertLogs("coc", "WARNING") as logs:
+            self.run_app(exercise)
+        self.assertEqual(len(logs.records), 3)
+        self.assertTrue(all(record.exc_info is None for record in logs.records[:2]))
+
+    def test_main_resets_streak_on_start_resume_hwnd_and_reinit(self):
+        def exercise(app, step, device, read_key):
+            app.start()
+            self.gdi.BitBlt.side_effect = lambda *args: True
+            for reset in (lambda: (app.stop(), app.start()), lambda: (app.pause(), app.resume()),
+                          lambda: setattr(device.check.return_value, "render", 21), self.capture.close):
+                with self.subTest(reset=reset):
+                    self.assertTrue(run_once(app, step))
+                    self.assertTrue(run_once(app, step))
+                    reset()
+            self.assertTrue(run_once(app, step))
+            self.assertIs(app.status, Status.RUNNING)
+            self.assertEqual(self.capture._id, 0)
+
+        with self.assertLogs("coc.CAPTURE", "WARNING") as logs:
+            self.run_app(exercise)
+        self.assertEqual(sum("(1/3)" in m for m in logs.output), 5)
+        self.assertEqual(sum("(2/3)" in m for m in logs.output), 4)
+
+    def test_main_technical_failures_are_fatal_without_retry(self):
+        def exercise(app, step, device, read_key):
+            for api, cause, check in (
+                (self.user.GetDC, "GetDC", self.gdi.BitBlt),
+                (self.gdi.BitBlt, "BitBlt", self.gdi.GdiFlush),
+                (self.gdi.GdiFlush, "GdiFlush", self.user.ReleaseDC),
+                (self.user.ReleaseDC, "DC nguồn", self.gdi.BitBlt),
+                (device.check, "HWND", self.gdi.BitBlt),
+            ):
+                with self.subTest(api=cause):
+                    app.start()
+                    old = api.side_effect
+                    calls = api.call_count
+                    api.side_effect = [RuntimeError(cause) if cause == "HWND" else 0]
+                    clears = self.gdi.DeleteObject.call_count
+                    downstream = check.call_count
+                    self.assertFalse(run_once(app, step))
+                    self.assertIs(app.status, Status.ERROR)
+                    self.assertIn(cause, app.session.last_error)
+                    self.assertEqual((app.session.iterations, app.session.errors), (0, 1))
+                    self.assertEqual(api.call_count, calls + 1)
+                    self.assertEqual(self.gdi.DeleteObject.call_count, clears + 1)
+                    self.assertEqual(check.call_count, downstream + (cause in ("GdiFlush", "DC nguồn")))
+                    api.side_effect = old
+                    app.stop()
+
+        with self.assertLogs("coc.CORE", "ERROR") as logs:
+            self.run_app(exercise)
+        self.assertEqual(len(logs.records), 5)
+
+    def test_main_ctrl_c_releases_source_and_dib(self):
+        self.gdi.BitBlt.side_effect = KeyboardInterrupt()
+        with self.assertLogs("coc.CORE", "INFO") as logs:
+            self.run_app(lambda app, step, device, read_key: run_loop(app, step, read_key, 500))
+        self.assertTrue(any("Đã nhận Ctrl+C" in m for m in logs.output))
+        self.user.ReleaseDC.assert_called_once()
+        self.gdi.DeleteObject.assert_called_once()

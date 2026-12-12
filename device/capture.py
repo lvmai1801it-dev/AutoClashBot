@@ -29,6 +29,9 @@ class Frame:
     def duration_ns(self) -> int:
         return self.finished_ns - self.started_ns
 
+class EmptyFrameError(RuntimeError):
+    """BitBlt thành công nhưng các pixel có cùng màu BGR."""
+
 class Capture:
     def __init__(self):
         self._user = ct.WinDLL("user32", use_last_error=True)
@@ -52,6 +55,10 @@ class Capture:
         self._id = 0
         self._hwnd = self._dc = self._bitmap = self._old = None
         self._bits = ct.c_void_p()
+
+    @property
+    def hwnd(self) -> int | None:
+        return self._hwnd
 
     def prepare(self, hwnd: int) -> None:
         if hwnd and hwnd == self._hwnd:
@@ -97,27 +104,36 @@ class Capture:
         started = perf_counter_ns()
         try:
             self.prepare(hwnd)
+            if not self._dc or not self._bitmap or not self._bits.value or not self._old:
+                raise RuntimeError("Tài nguyên chụp MEmu không hợp lệ.")
             # Xóa frame trước: nếu driver báo thành công nhưng không ghi pixel,
             # không trả nhầm dữ liệu cũ. RGB đồng nhất không phải vùng game.
             ct.memset(self._bits, 0, SIZE)
             src = None
             try:
                 src = self._user.GetDC(hwnd)
-                if not src or not self._gdi.BitBlt(
+                if not src:
+                    raise RuntimeError("GetDC không lấy được DC nguồn MEmu.")
+                if not self._gdi.BitBlt(
                     self._dc, 0, 0, WIDTH, HEIGHT, src, 0, 0, 0x00CC0020,  # SRCCOPY
-                ) or not self._gdi.GdiFlush():
-                    raise RuntimeError("BitBlt/GdiFlush không lấy được frame MEmu.")
+                ):
+                    raise RuntimeError("BitBlt không lấy được frame MEmu.")
+                if not self._gdi.GdiFlush():
+                    raise RuntimeError("GdiFlush thất bại khi chụp MEmu.")
             finally:
                 if src and not self._user.ReleaseDC(hwnd, src):
                     raise RuntimeError("Không trả được DC nguồn MEmu.")
             view = memoryview((ct.c_ubyte * SIZE).from_address(self._bits.value)).cast("B")
             first = view[:3]
-            if all(view[i:i + 3] == first for i in range(0, SIZE, 4 * 503)):
-                raise RuntimeError("Frame MEmu trống hoặc đồng nhất.")
             # Một bản sao sở hữu độc lập; không lộ con trỏ DIB tái sử dụng.
             pixels = bytes(view)
+            # Chỉ quét chính xác ba kênh BGR khi các mẫu đều giống nhau.
+            uniform = (all(view[i:i + 3] == first for i in range(0, SIZE, 4 * 503))
+                       and all(pixels[c::4].count(first[c]) == WIDTH * HEIGHT for c in range(3)))
         except BaseException:
             self.close()
             raise
+        if uniform:
+            raise EmptyFrameError("Frame MEmu trống hoặc đồng nhất.")
         self._id += 1
         return Frame(self._id, started, perf_counter_ns(), hwnd, pixels)
