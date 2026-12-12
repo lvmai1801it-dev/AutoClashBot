@@ -72,7 +72,7 @@ class WindowTests(unittest.TestCase):
         api.IsIconic.return_value = False
         api.IsWindowVisible.return_value = api.IsChild.return_value = True
         api.GetDpiForWindow.return_value = 96
-        self.window = Window(10, 20, "Qt5152QWindowIcon")
+        self.window = Window(10, 20, "Qt5152QWindowIcon", "RenderWindowWindow", 10)
 
     def test_invalid_cached_hwnd(self):
         self.windows._pid.side_effect = lambda h: 0 if h == 10 else RUNNING.pid
@@ -111,6 +111,67 @@ class WindowTests(unittest.TestCase):
         )
         self.windows._api.GetAncestor.side_effect = lambda hwnd, flag: {20: 19, 21: 10}.get(hwnd, 10)
         self.assertEqual(self.windows.resolve(RUNNING.pid, 10).render, 20)
+
+    def test_cached_title_and_discovery_reject_launcher_and_toolbar(self):
+        self.windows._handles.return_value = [19, 20]
+        titles = {19: "CenterWidgetWindow", 20: "RenderWindowWindow"}
+        self.windows._api.GetAncestor.side_effect = lambda h, flag: 19 if h == 20 else 10
+        self.windows._text.side_effect = lambda h, title=False: (
+            titles.get(h, "") if title else "Qt5152QWindowIcon"
+        )
+        cached = self.windows.resolve(RUNNING.pid, 10)
+        for wrong_title in ("LaunchWidgetClassWindow", "shapeToolBarWindow"):
+            with self.subTest(title=wrong_title):
+                titles[20] = wrong_title
+                with self.assertRaisesRegex(RuntimeError, "đổi tiêu đề"):
+                    self.windows.validate(cached, RUNNING.pid)
+                with self.assertRaisesRegex(RuntimeError, "duy nhất HWND vùng render"):
+                    self.windows.resolve(RUNNING.pid, 10)
+
+    def test_fallback_accepts_untitled_qt_child_of_live_layout(self):
+        self.windows._handles.return_value = [19, 20]
+        parent = {20: 19}
+        titles = {19: "CenterWidgetWindow", 20: ""}
+        self.windows._api.GetAncestor.side_effect = lambda h, flag: parent.get(h, 10)
+        self.windows._text.side_effect = lambda h, title=False: (
+            titles.get(h, "") if title else "Qt5152QWindowIcon"
+        )
+        cached = self.windows.resolve(RUNNING.pid, 10)
+        self.assertEqual((cached.render, cached.render_parent, cached.render_title), (20, 19, ""))
+        self.windows._handles.reset_mock()
+        self.assertEqual(self.windows.validate(cached, RUNNING.pid), cached)
+        self.windows._handles.assert_not_called()
+        parent[20] = 18
+        with self.assertRaisesRegex(RuntimeError, "cửa sổ cha"):
+            self.windows.validate(cached, RUNNING.pid)
+        parent[20] = 19
+        titles[19] = "MainWindowWindow"
+        with self.assertRaisesRegex(RuntimeError, "không còn là vùng nội dung"):
+            self.windows.validate(cached, RUNNING.pid)
+
+    def test_reused_render_handle_triggers_recovery_on_same_instance(self):
+        vm = Instance(RUNNING.index, RUNNING.name, 10, True, RUNNING.pid)
+        titles = {19: "CenterWidgetWindow", 20: "RenderWindowWindow", 21: "RenderWindowWindow"}
+        self.windows._api.GetAncestor.side_effect = lambda h, flag: 19 if h in (20, 21) else 10
+        self.windows._text.side_effect = lambda h, title=False: (
+            titles.get(h, "") if title else "Qt5152QWindowIcon"
+        )
+        self.windows._handles.return_value = [19, 20]
+        other = Instance(4, "Khác", 30, True, 99)
+        with (patch("device.memu.find_memuc", return_value=Path("memuc.exe")),
+              patch("device.memu.list_instances", return_value=[vm, other]) as listing):
+            device = Device(index=vm.index, windows=self.windows)
+            self.assertEqual(device.check().render, 20)
+            titles[20] = "LaunchWidgetClassWindow"
+            self.windows._handles.return_value = [19, 20, 21]
+            with self.assertLogs("coc.DEVICE", level="WARNING"):
+                self.assertEqual(device.check().render, 21)
+            self.assertEqual(device.instance, vm)
+            self.assertEqual(listing.call_count, 2)
+            self.windows._handles.reset_mock()
+            self.assertEqual(device.check().render, 21)
+            self.assertEqual(listing.call_count, 2)
+            self.windows._handles.assert_not_called()
 
 class DeviceTests(unittest.TestCase):
     def setUp(self):

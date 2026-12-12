@@ -16,6 +16,8 @@ class Window:
     main: int
     render: int
     render_class: str
+    render_title: str
+    render_parent: int
     outer_size: tuple[int, int] = (0, 0)
     main_client: tuple[int, int] = (0, 0)
     render_size: tuple[int, int] = (0, 0)
@@ -119,13 +121,16 @@ class Windows:
             if self._pid(hwnd) == pid and self._api.IsWindowVisible(hwnd)
             and QT_CLASS.fullmatch(self._text(hwnd))
         ]
-        matches = [hwnd for hwnd, name in children if name in RENDER_NAMES]
+        matches = [
+            (hwnd, name, self._api.GetAncestor(hwnd, 1))  # GA_PARENT
+            for hwnd, name in children if name in RENDER_NAMES
+        ]
         if not matches:
             # Chỉ xét con Qt trực tiếp của khu nội dung đã nhận diện, không xét toolbar.
             centers = [hwnd for hwnd, name in children if name == "CenterWidgetWindow"]
             if len(centers) == 1:
                 matches = [
-                    hwnd for hwnd, name in children
+                    (hwnd, name, centers[0]) for hwnd, name in children
                     if self._api.GetAncestor(hwnd, 1) == centers[0]  # GA_PARENT
                     and name not in ("LaunchWidgetClassWindow", "shapeToolBarWindow")
                     and self._size(hwnd) == GAME_SIZE
@@ -137,8 +142,8 @@ class Windows:
     def resolve(self, pid, hint) -> Window:
         with self._physical_pixels():
             main = self._find_main(pid, hint)
-            render = self._find_render(main, pid)
-            window = self._validate(Window(main, render, self._text(render)), pid)
+            render, title, parent = self._find_render(main, pid)
+            window = self._validate(Window(main, render, self._text(render), title, parent), pid)
         log.info(
             "Main HWND: 0x%X (%dx%d, client %dx%d) | Render HWND: 0x%X (%s) "
             "| Vị trí: (%d, %d) | DPI: %d | Vùng game: %dx%d",
@@ -152,12 +157,21 @@ class Windows:
             return self._validate(window, pid)
 
     def _validate(self, window, pid):
-        main, render = window.main, window.render
+        main, render, parent = window.main, window.render, window.render_parent
         if (pid <= 0 or not self._owns_main(main, pid) or self._api.IsIconic(main)
                 or self._pid(render) != pid or not self._api.IsChild(main, render)
                 or not self._api.IsWindowVisible(render)
-                or self._text(render) != window.render_class):
+                or self._text(render) != window.render_class
+                or not QT_CLASS.fullmatch(window.render_class)):
             raise RuntimeError("HWND MEmu không hợp lệ, bị ẩn/thu nhỏ hoặc không còn thuộc instance.")
+        if (not parent or self._api.GetAncestor(render, 1) != parent
+                or self._text(render, title=True) != window.render_title):
+            raise RuntimeError("Render HWND MEmu đã đổi tiêu đề hoặc cửa sổ cha.")
+        if window.render_title not in RENDER_NAMES and (
+            self._pid(parent) != pid or self._text(parent, title=True) != "CenterWidgetWindow"
+            or not QT_CLASS.fullmatch(self._text(parent))
+        ):
+            raise RuntimeError("Cửa sổ cha của render Qt không còn là vùng nội dung MEmu.")
         size = self._size(render)
         if size != GAME_SIZE:
             raise RuntimeError(f"Vùng render đo được {size[0]}x{size[1]}, cần đúng 860x732.")
