@@ -10,6 +10,10 @@ from system.clock import now
 from vision.screen import CARD_X
 
 log = logging.getLogger("coc.ATTACK")
+CHEST_ACTIONS = {
+    "CHEST_OPENING": ((804, 560), "Bỏ qua hiệu ứng mở rương", ("CHEST_SKIP_CONFIRM", "HOME")),
+    "CHEST_SKIP_CONFIRM": ((534, 443), "Xác nhận nhận quà rương", ("HOME",)),
+}
 
 @dataclass
 class Pending:
@@ -82,6 +86,7 @@ class Attack:
                     self.reward_bar=width
                 # Một số bộ chọn chỉ đóng khi hết countdown. Chờ frame mới, không chặn phím hay click lại.
                 if tick-self.reward_wait>24:
+                    self.vision.save_reward_stall()
                     raise RuntimeError("Popup thưởng chưa đóng sau hết thời hạn chờ; không nhận lại.")
                 return False
             target = self.vision.reward_target() if self.reward_currency else None
@@ -108,6 +113,8 @@ class Attack:
                 self.pending = None
                 return False
             if tick-p.sent_at > p.timeout:
+                if any(p.name == action[1] for action in CHEST_ACTIONS.values()):
+                    self.vision.save_reward_stall()
                 raise RuntimeError(f"Không xác minh được {p.name}; không gửi lại.")
             elif state != "BATTLE_RESULT":
                 return False
@@ -116,6 +123,11 @@ class Attack:
             else:
                 # Trận kết thúc là tín hiệu UI mới có thể đến ngay giữa lúc xác minh quân.
                 self.pending = None
+        if state in CHEST_ACTIONS and (not self.active or self.results):
+            if self.reward_currency:
+                xy, name, next_states = CHEST_ACTIONS[state]
+                self._send(frame, cancelled, xy, name, lambda s: s in next_states, 12)
+            return False
         if state == "HOME":
             if self.active:
                 if not self.results:
@@ -144,7 +156,7 @@ class Attack:
             self._deploy(state,frame,cancelled)
         elif state == "BATTLE_RESULT" and self.active:
             self.results = True
-            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME",18)
+            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s in CHEST_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
             if tick-self.since > {"SEARCHING":60,"LOADING":20,"UNKNOWN":8}[state]:
                 raise RuntimeError(f"{state} quá thời hạn; không bấm khi chưa xác minh màn hình.")

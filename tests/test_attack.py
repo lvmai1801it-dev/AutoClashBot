@@ -99,6 +99,69 @@ class AttackTests(unittest.TestCase):
         self.on("IN_BATTLE");self.on("IN_BATTLE")
         self.assertIsNone(self.a.reward_wait)
 
+    def test_clear_chest_before_opening_battle(self):
+        self.a.reward_currency=True
+        self.on("CHEST_OPENING")
+        self.on("CHEST_OPENING", frame_id=1)
+        self.on("CHEST_OPENING")
+        self.input.click.assert_called_once_with(804,560,cancelled=unittest.mock.ANY)
+        self.on("CHEST_SKIP_CONFIRM")
+        self.on("CHEST_SKIP_CONFIRM")
+        self.on("CHEST_SKIP_CONFIRM")
+        self.assertEqual(self.input.click.call_count,2)
+        self.input.click.assert_called_with(534,443,cancelled=unittest.mock.ANY)
+        self.on("HOME");self.on("HOME")
+        self.input.click.assert_called_with(64,675,cancelled=unittest.mock.ANY)
+        self.assertEqual(self.a.started,0)
+
+    def test_return_home_can_wait_for_chest_before_finishing_last_battle(self):
+        self.a.limit=1
+        self.a.reward_currency=True
+        self.enter()
+        self.on("BATTLE_RESULT")
+        self.on("CHEST_OPENING");self.on("CHEST_OPENING")
+        self.on("CHEST_SKIP_CONFIRM");self.on("CHEST_SKIP_CONFIRM")
+        self.assertEqual(self.a.completed,0)
+        self.on("HOME")
+        self.assertTrue(self.on("HOME"))
+        self.assertEqual((self.a.started,self.a.completed), (1,1))
+        self.assertEqual(self.input.click.call_count,6)
+
+    def test_chest_timeout_saves_frame_and_does_not_repeat(self):
+        self.a.reward_currency=True
+        self.on("CHEST_SKIP_CONFIRM")
+        with self.assertRaises(RuntimeError):
+            self.on("CHEST_SKIP_CONFIRM", advance=13)
+        self.input.click.assert_called_once()
+        self.v.save_reward_stall.assert_called_once_with()
+
+    def test_chest_clear_respects_manual_rewards_and_active_battle(self):
+        self.on("CHEST_OPENING")
+        self.on("CHEST_SKIP_CONFIRM")
+        self.input.click.assert_not_called()
+        self.a.reward_currency=True
+        self.enter()
+        with self.assertRaises(RuntimeError):
+            self.on("CHEST_SKIP_CONFIRM")
+        self.assertEqual(self.input.click.call_count,3)
+
+    def test_chest_confirmation_requires_title_and_yes_and_takes_priority(self):
+        v=Screen()
+        b=np.zeros((732,860,4),np.uint8)
+        def put(name):
+            x,y,x2,y2=MARKS[name]
+            b[y:y2,x:x2,:3]=v.templates[name][:,:,None]
+        def read():
+            return v.read(SimpleNamespace(width=860,height=732,stride=3440,pixels=b.tobytes()))
+        put("chest_yes")
+        self.assertEqual(read(),"UNKNOWN")
+        put("chest_skip")
+        self.assertEqual(read(),"UNKNOWN")
+        put("chest_taps")
+        self.assertEqual(read(),"CHEST_OPENING")
+        put("chest_title")
+        self.assertEqual(read(),"CHEST_SKIP_CONFIRM")
+
     def test_recognizes_two_home_anchors_but_not_one(self):
         v=Screen()
         b=np.zeros((732,860,4), np.uint8)

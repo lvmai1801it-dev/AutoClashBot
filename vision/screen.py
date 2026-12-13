@@ -1,6 +1,7 @@
 """Nhận diện UI 860x732 từ BGRX và tính vùng thả quân một lần mỗi trận."""
 from pathlib import Path
 import logging
+from tempfile import gettempdir
 import cv2
 import numpy as np
 
@@ -15,6 +16,8 @@ MARKS = {
     "next": (706, 548, 846, 589), "scout": (372, 9, 487, 28),
     "battle": (380, 9, 486, 28),
     "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
+    "chest_taps": (377, 511, 494, 544), "chest_skip": (783, 550, 824, 570),
+    "chest_title": (282, 245, 578, 284), "chest_yes": (505, 425, 562, 459),
 }
 POPUPS = ("reward", "reward_end", "connection", "inactivity")
 CARD_X = (64, 143, 218, 287, 365, 437, 508, 580, 650, 726, 797)
@@ -59,6 +62,12 @@ class Screen:
             if (pt:=self.locate(name,(215,78,650,490))) is not None), (None,None))
         if self.popup:
             return "POPUP"
+        # The Skip label can still be visible behind its confirmation dialog.
+        if self.hit("chest_title", threshold=.92) and self.hit("chest_yes", threshold=.92):
+            return "CHEST_SKIP_CONFIRM"
+        if (self.gray[550:570,783:824].max() > 220 and self.hit("chest_skip", threshold=.92)
+            and self.hit("chest_taps", threshold=.92)):
+            return "CHEST_OPENING"
         if self.hit("result") and self.hit("return"):
             return "BATTLE_RESULT"
         if self.hit("army") and self.hit("confirm"):
@@ -76,6 +85,15 @@ class Screen:
         if self.hit("loading"):
             return "LOADING"
         return "UNKNOWN"
+
+    def save_reward_stall(self):
+        path = Path(gettempdir()) / "AutoClashBot-reward-stall.png"
+        try:
+            path.write_bytes(cv2.imencode(".png", self.bgr)[1].tobytes())
+        except (OSError, cv2.error) as error:
+            log.warning("Không lưu được ảnh màn thưởng: %s", error)
+        else:
+            log.info("Đã lưu ảnh màn thưởng: %s", path)
 
     def hit(self, name, box=None, threshold=.84):
         t = self.templates.get(name)
