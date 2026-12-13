@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from core.lifecycle import Lifecycle, Status
+from core.loop import run_loop
 from device.input import DOWN, MOVE, UP, InputController
 from device.window import Window
 from main import input_for
@@ -183,3 +184,95 @@ class InputTests(unittest.TestCase):
             self.input.long_press(1, 2, 500, cancelled=stop)
         self.assertLess(self.clock, .06)
         self.assertEqual([m[1] for m in self.messages()], [DOWN, UP])
+
+    def test_console_cooperative_keys_cleanup_before_transition(self):
+        for shortcut in ("p","t","q"):
+            for swipe in (False,True):
+                with self.subTest(shortcut=shortcut,swipe=swipe):
+                    self.clock=0
+                    self.send.reset_mock()
+                    first_session=[]
+                    handled=[]
+                    transitions=[]
+                    def prepare():
+                        self.device.instance,self.device.window=self.instance,self.window
+                        return True
+                    def close():
+                        self.assertEqual(self.messages()[-1][1],UP)
+                        self.device.instance=self.device.window=None
+                    app=Lifecycle(prepare=prepare,cleanup=close)
+                    app.start()
+                    controller=InputController(self.device,lambda:app.status is Status.RUNNING,
+                                               clock=lambda:self.clock,wait=self.sleep)
+                    def read_key():
+                        if not handled and self.clock>=.07:
+                            self.assertEqual(app.status,Status.RUNNING)
+                            self.assertIsNotNone(self.device.window)
+                            handled.append(shortcut)
+                            return shortcut
+                        if handled and shortcut=="p" and app.status is Status.PAUSED:
+                            self.assertEqual(self.messages()[-1][1],UP)
+                            self.assertIs(app.session,first_session[0])
+                            transitions.append("r")
+                            return "r"
+                        if handled and shortcut=="t" and app.status is Status.STOPPED:
+                            self.assertIsNone(self.device.window)
+                            transitions.append("s")
+                            return "s"
+                        if transitions:
+                            return "q"
+                        return ""
+                    def step(cancelled):
+                        if first_session:
+                            self.assertEqual(app.session is first_session[0],shortcut=="p")
+                            return
+                        first_session.append(app.session)
+                        if swipe:
+                            controller.swipe(40,40,80,80,2000,cancelled=cancelled)
+                        else:
+                            controller.long_press(40,40,2000,cancelled=cancelled)
+                    run_loop(app,step,read_key,500,cooperative=True,
+                             clock=lambda:self.clock,wait=lambda sec:setattr(self,"clock",self.clock+sec),max_ticks=4)
+                    codes=[row[1] for row in self.messages()]
+                    self.assertEqual((codes.count(DOWN),codes.count(UP)),(1,1))
+                    self.assertEqual(codes[-1],UP)
+                    self.assertEqual(first_session[0].errors,0)
+                    self.assertEqual(first_session[0].iterations,int(shortcut=="p"))
+                    self.assertEqual(app.status,Status.STOPPED)
+
+    def test_console_interrupt_still_releases_before_device_close(self):
+        for swipe in (False,True):
+            with self.subTest(swipe=swipe):
+                self.clock=0
+                self.send.reset_mock()
+                order=[]
+                app=Lifecycle(cleanup=lambda:order.append(self.messages()[-1][1]))
+                app.start()
+                controller=InputController(self.device,lambda:app.status is Status.RUNNING,
+                                           clock=lambda:self.clock,wait=self.sleep)
+                def read_key():
+                    if self.clock>=.07:
+                        raise KeyboardInterrupt()
+                    return ""
+                def step(cancelled):
+                    if swipe:
+                        controller.swipe(40,40,80,80,2000,cancelled=cancelled)
+                    else:
+                        controller.long_press(40,40,2000,cancelled=cancelled)
+                with self.assertRaises(KeyboardInterrupt):
+                    run_loop(app,step,read_key,500,cooperative=True,
+                             clock=lambda:self.clock,wait=self.sleep)
+                self.assertEqual(order,[UP])
+                self.assertEqual(app.status,Status.STOPPED)
+                self.assertEqual(app.session.errors,0)
+
+    def test_console_cancellation_does_not_hide_unsafe_release_error(self):
+        self.send.side_effect=[1,0]
+        self.err=1460
+        def read_key():
+            return "q" if self.clock>=.02 else ""
+        with self.assertLogs("coc.CORE","ERROR"):
+            run_loop(self.app,lambda cancelled:self.input.long_press(4,4,2000,cancelled=cancelled),
+                     read_key,500,cooperative=True,clock=lambda:self.clock,wait=self.sleep)
+        self.assertEqual([row[1] for row in self.messages()],[DOWN,UP])
+        self.assertEqual(self.app.session.errors,1)

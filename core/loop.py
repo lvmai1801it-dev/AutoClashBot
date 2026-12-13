@@ -6,7 +6,7 @@ from system.clock import now, sleep
 
 log = logging.getLogger("coc.CORE")
 
-def run_once(lifecycle: Lifecycle, step: Callable[[], None], clock=now) -> bool:
+def run_once(lifecycle: Lifecycle, step: Callable[[], None], clock=now, *, cancel_pending=None) -> bool:
     """Thực hiện tối đa một vòng. Chỉ đếm vòng hoàn thành."""
     session = lifecycle.session
     if lifecycle.status is not Status.RUNNING or session is None:
@@ -15,6 +15,9 @@ def run_once(lifecycle: Lifecycle, step: Callable[[], None], clock=now) -> bool:
     try:
         step()
     except Exception as error:
+        if (isinstance(error, InterruptedError) and cancel_pending is not None
+                and cancel_pending() and not getattr(error, "__notes__", ())):
+            return False
         lifecycle.fail(error)
         log.exception("Vòng xử lý gặp lỗi")
         return False
@@ -26,24 +29,37 @@ def run_once(lifecycle: Lifecycle, step: Callable[[], None], clock=now) -> bool:
 
 def run_loop(
     lifecycle: Lifecycle,
-    step: Callable[[], None],
+    step: Callable[..., None],
     read_key: Callable[[], str],
     interval_ms: int,
     *,
     clock=now,
     wait=sleep,
     max_ticks: int | None = None,
+    cooperative: bool = False,
 ) -> None:
-    """Điều khiển một vòng lặp; kiểm tra phím ít nhất mỗi 50 ms khi rảnh."""
+    """Bước cooperative nhận callback hủy; capture thường vẫn không polling trong bước."""
     controls = {"s": lifecycle.start, "p": lifecycle.pause,
                 "r": lifecycle.resume, "t": lifecycle.stop}
+    pending = ""
+
+    def cancelled() -> bool:
+        nonlocal pending
+        if not pending and (key := read_key().lower()) in ("p", "t", "q"):
+            pending = key
+        return bool(pending)
+
+    def cooperative_step():
+        step(cancelled)
+
     interval = interval_ms / 1000
     lifecycle.claim_loop()
     try:
         next_tick = clock()
         ticks = 0
-        while max_ticks is None or ticks < max_ticks:
-            key = read_key().lower()
+        while pending or max_ticks is None or ticks < max_ticks:
+            # Chỉ áp dụng P/T/Q sau khi thao tác đã cleanup và trả quyền.
+            key, pending = pending or read_key().lower(), ""
             if key == "q":
                 break
             if key in controls:
@@ -53,9 +69,14 @@ def run_loop(
                     next_tick = clock()
             current = clock()
             if current >= next_tick:
-                run_once(lifecycle, step, clock)
+                if cooperative:
+                    run_once(lifecycle, cooperative_step, clock, cancel_pending=lambda: pending)
+                else:
+                    run_once(lifecycle, step, clock)
                 ticks += 1
                 next_tick = max(current + interval, clock())
+            if pending:
+                continue
             if max_ticks is None or ticks < max_ticks:
                 wait(min(0.05, max(0.001, next_tick - clock())))
     finally:

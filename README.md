@@ -68,3 +68,9 @@ của Render HWND đã xác minh; không có lệnh input trong console.
 Có thể truyền `cancelled` để kiểm tra yêu cầu hủy trong lúc giữ hoặc vuốt.
 Kết quả `True` chỉ xác nhận Windows đã xử lý thông điệp, không xác nhận
 Android hoặc game đã thực hiện hành động. Không tự gửi lại nếu kết quả chưa rõ.
+
+Trong bước input đơn luồng, `run_loop(..., cooperative=True)` cấp callback
+`cancelled` cho bước và bước chuyển callback đó vào thao tác. P/T/Q nhận
+trong lúc giữ hoặc vuốt được thi hành sau khi đã thử thả trên HWND ban đầu;
+Ctrl+C đi qua cùng đường dọn dẹp. Console chạy thường vẫn chỉ chụp ảnh.
+Xem [báo cáo M4.1](docs/M4_1_Input_Reliability_Report.md).
