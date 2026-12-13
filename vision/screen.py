@@ -1,0 +1,241 @@
+"""Nhận diện UI 860x732 từ BGRX và tính vùng thả quân một lần mỗi trận."""
+from pathlib import Path
+import logging
+import cv2
+import numpy as np
+
+log = logging.getLogger("coc.SCREEN")
+ASSETS = Path(__file__).resolve().parents[1] / "assets" / "templates"
+# Mỗi template là một crop UI, không chứa tên, số tài nguyên hay ảnh làng.
+MARKS = {
+    "home": (21, 695, 89, 719), "build": (759, 695, 834, 722),
+    "menu": (10, 21, 160, 61), "find": (54, 465, 239, 526),
+    "army": (159, 179, 233, 201), "confirm": (661, 520, 795, 551),
+    "search": (258, 379, 602, 405), "loading": (377, 636, 457, 654),
+    "next": (706, 548, 846, 589), "scout": (372, 9, 487, 28),
+    "battle": (380, 9, 486, 28), "surrender": (21, 586, 116, 608),
+    "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
+}
+POPUPS = ("reward", "reward_end", "connection", "inactivity")
+CARD_X = (64, 143, 218, 287, 365, 437, 508, 580, 650, 726, 797)
+
+class Screen:
+    def __init__(self, zone=None):
+        self.templates = {}
+        def load(path):
+            t = cv2.imread(str(path),cv2.IMREAD_GRAYSCALE)
+            if t is None or t.std() < 7:
+                raise RuntimeError(f"Template không hợp lệ: {path.name}")
+            return t
+        self.templates = {p.stem:load(p) for cat in ("ui","popups") for p in (ASSETS/cat).glob("*.png")}
+        self.catalog = {(cat,p.stem):load(p) for cat in ("troops","heroes") for p in (ASSETS/cat).glob("*.png")}
+        # Tiền xử lý các kích thước mẫu kho một lần. Chỉ khớp trong vùng bản đồ của frame hiện tại.
+        self.store_patterns = []
+        for p in (ASSETS/"storages").glob("*.png"):
+            patch=cv2.imread(str(p),cv2.IMREAD_UNCHANGED)
+            for scale in (.28,.34,.40,.47,.54,.62):
+                z=cv2.resize(patch,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
+                mask=cv2.erode((z[:,:,3]>200).astype(np.uint8),np.ones((3,3),np.uint8))
+                if mask.sum()>=40:self.store_patterns.append((p.stem,z[:,:,:3].copy(),mask))
+        self.zone = None
+        if zone is not None:
+            import onnxruntime as ort
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 2
+            self.zone = ort.InferenceSession(str(zone), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.gray = self.bgr = None
+        self.return_button = (430, 592)
+        self.popup = None
+
+    def read(self, frame):
+        if (frame.width, frame.height, frame.stride) != (860, 732, 3440):
+            raise RuntimeError("Khung hình không đúng BGRX 860x732.")
+        bgra = np.frombuffer(frame.pixels, np.uint8).reshape(732, 860, 4)
+        self.bgr = cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
+        self.gray = cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY)
+        self.popup = next((name for name in POPUPS if self.locate(name, (215,78,650,490))), None)
+        if self.popup:
+            return "POPUP"
+        if self.hit("result") and self.hit("return"):
+            return "BATTLE_RESULT"
+        if self.hit("army") and self.hit("confirm"):
+            return "ARMY_CONFIRM"
+        if self.hit("menu") and self.hit("find"):
+            return "ATTACK_MENU"
+        if self.hit("search"):
+            return "SEARCHING"
+        if self.hit("scout") and self.hit("next"):
+            return "OPPONENT_FOUND"
+        if self.hit("battle"):
+            return "IN_BATTLE"
+        if self.hit("home") and self.hit("build"):
+            return "HOME"
+        if self.hit("loading"):
+            return "LOADING"
+        return "UNKNOWN"
+
+    def hit(self, name, box=None, threshold=.84):
+        t = self.templates.get(name)
+        if t is None:
+            return False
+        x1,y1,x2,y2 = MARKS[name] if box is None else box
+        if not (x2 > x1 and y2 > y1):
+            return False
+        r = self.gray[max(0,y1-5):min(732,y2+5),max(0,x1-8):min(860,x2+8)]
+        return r.shape[0] >= t.shape[0] and r.shape[1] >= t.shape[1] and (
+            cv2.matchTemplate(r,t,cv2.TM_CCOEFF_NORMED).max() >= threshold)
+
+    def locate(self, name, box, threshold=.89):
+        t = self.templates.get(name)
+        if t is None:
+            return None
+        x,y,x2,y2 = box
+        roi = self.gray[y:y2,x:x2]
+        if any(a < b for a,b in zip(roi.shape,t.shape)):
+            return None
+        m = cv2.matchTemplate(roi,t,cv2.TM_CCOEFF_NORMED)
+        _,score,_,(u,v) = cv2.minMaxLoc(m)
+        if score < threshold:
+            return None
+        m[max(0,v-t.shape[0]//2):v+t.shape[0]//2+1,max(0,u-t.shape[1]//2):u+t.shape[1]//2+1] = -1
+        if m.max() >= threshold:
+            return None
+        return x+u+t.shape[1]//2,y+v+t.shape[0]//2
+
+    def hero_mark(self, i):
+        x=CARD_X[i]
+        return self.bgr[634:715,x-23:x+23].copy()
+
+    def _portrait(self, i, art):
+        x=CARD_X[i]
+        r=self.gray[643:716,x-32:x+32]
+        h,w=art.shape
+        if h>r.shape[0] or w>r.shape[1]:
+            return -1.
+        return float(cv2.matchTemplate(r,art,cv2.TM_CCOEFF_NORMED).max())
+
+    def deck(self):
+        cards=[]
+        count=0
+        for i,x in enumerate(CARD_X):
+            # Một thẻ có viền màu tối và nền sáng ở sát đầu; canvas trống vẫn thấy bản đồ.
+            edge=self.bgr[638:644,x-18:x+18].astype(np.int16)
+            filled=((edge.max(2)-edge.min(2)>45)&(edge.max(2)>128)).mean()>.62
+            scored=sorted(((self._portrait(i,t),role,name) for (role,name),t in self.catalog.items()),reverse=True)
+            if not scored or scored[0][0]<.79:
+                if filled:raise RuntimeError(f"Ô quân {i+1} chưa có mẫu đủ tin cậy.")
+                continue
+            best,role,name=scored[0]
+            if len(scored)>1 and best-scored[1][0]<.025:
+                if filled:raise RuntimeError(f"Mẫu nhận dạng ô quân {i+1} không phân biệt được.")
+                continue
+            cards.append((i,role,name))
+            count+=role=="troops"
+        if not count:
+            raise RuntimeError("Chưa nhận ra quân trong thanh triển khai.")
+        return sorted(cards,key=lambda c:c[1]=="heroes")
+
+    def known(self,i,role,name):
+        return self._portrait(i,self.catalog[(role,name)])>=.72
+
+    def reward_target(self):
+        currency=self.locate("currency",(85,220,778,560),.87)
+        if currency is None:return None
+        x,y=currency
+        region=(max(0,x-105),max(0,y-280),min(860,x+105),min(732,y+40))
+        if self.locate("full",region,.86) is None:return currency
+        for name in sorted(self.templates):
+            if name.startswith("battle_reward_troop_"):
+                if hit:=self.locate(name,(85,228,778,578),.87):return hit
+        return None
+
+    def selected(self, i):
+        x = CARD_X[i]
+        # Khi chọn, viền trắng liên tục xuất hiện ở cạnh trên và cạnh dọc.
+        top = self.bgr[632:641,x-18:x+18].min(axis=2)
+        side = self.bgr[667:710,x-38:x-28].min(axis=2)
+        return (top > 215).mean(axis=1).max() > .85 and (side > 215).mean(axis=0).max() > .80
+
+    def troop_count_mark(self,i):
+        x=CARD_X[i]
+        return (self.gray[637:658,x+2:x+35]>198).copy()
+
+    def remaining(self,i):
+        x=CARD_X[i]
+        b=self.bgr[661:702,x-18:x+18].astype(np.int16)
+        return bool((b.max(2)-b.min(2)).mean()>24)
+
+    def storage_hits(self,cls):
+        roi=cv2.resize(self.bgr,(430,366),interpolation=cv2.INTER_AREA)[72:268,42:406]
+        centers=[]
+        for name,patch,mask in self.store_patterns:
+            h,w=patch.shape[:2]
+            costs=cv2.matchTemplate(roi,patch,cv2.TM_SQDIFF_NORMED,mask=mask)
+            costs[~np.isfinite(costs)]=4
+            for _ in range(3):
+                score,_,(x,y),_=cv2.minMaxLoc(costs)
+                if score > .094:break
+                px,py=round((42+x+w/2)*2),round((72+y+h/2)*2)
+                costs[max(0,y-10):y+11,max(0,x-10):x+11]=4
+                if (cls[py-8:py+9,px-8:px+9]==1).mean()>.85:
+                    centers.append((score,px,py,name))
+        kept=[]
+        for item in sorted(centers):
+            _,x,y,_=item
+            if all((x-u)**2+(y-v)**2>26**2 for _,u,v,_ in kept):
+                kept.append(item)
+        # Một match cô lập không đủ tin cậy để đổi hướng toàn bộ quân.
+        return [a for a in kept if any(25**2<(a[1]-b[1])**2+(a[2]-b[2])**2<180**2 for b in kept)]
+
+    def drop_points(self):
+        if self.zone is None:
+            raise RuntimeError("Thiếu deploy_zone.onnx; không suy đoán tọa độ thả quân.")
+        image = self.bgr[:,:,::-1].astype(np.float32) / 255
+        mean = np.array([.485,.456,.406], np.float32)
+        std = np.array([.229,.224,.225], np.float32)
+        tensor = np.zeros((1,3,736,864), np.float32)
+        tensor[0,:,:732,:860] = ((image-mean)/std).transpose(2,0,1)
+        score = self.zone.run(None,{self.zone.get_inputs()[0].name:tensor})[0]
+        if score.shape != (1,3,736,864) or not np.isfinite(score).all():
+            raise RuntimeError("Model vùng thả trả dữ liệu không hợp lệ.")
+        cls = score[0].argmax(0)[:732,:860]
+        if (cls==1).sum() < 6000 or (cls==2).sum() < 3000:
+            raise RuntimeError("Không xác minh được làng và UI trong model vùng thả.")
+        bad = cv2.dilate((cls!=0).astype(np.uint8), np.ones((29,29),np.uint8))
+        # Chỉ bản đồ, ngoài HUD, thanh quân, timer và các nút góc; không dùng điểm cố định nếu model loại.
+        bad[:160,:] = 1
+        bad[535:,:] = 1
+        bad[:,:86] = 1
+        bad[:,811:] = 1
+        n,_labels,stats,centres = cv2.connectedComponentsWithStats((cls==1).astype(np.uint8))
+        if n < 2:
+            raise RuntimeError("Không tìm được vùng cấm thả.")
+        cx,cy = centres[1+int(stats[1:,cv2.CC_STAT_AREA].argmax())]
+        pts = []
+        for a in np.linspace(0,2*np.pi,48,endpoint=False):
+            crossed = False
+            for d in range(0,710,5):
+                x,y = round(cx+d*np.cos(a)),round(cy+d*np.sin(a))
+                if not (0 <= x < 860 and 0 <= y < 732):
+                    break
+                crossed = crossed or cls[y,x] == 1
+                if crossed and not bad[y,x]:
+                    if all((x-u)**2+(y-v)**2>18**2 for u,v in pts):
+                        pts.append((x,y))
+                    break
+        if len(pts) < 8:
+            raise RuntimeError("Model chưa tìm đủ điểm hợp lệ để chạy All Troops an toàn.")
+        stores=self.storage_hits(cls)
+        if not stores:
+            raise RuntimeError("Không xác minh được một cụm kho tài nguyên; không thả quân ngẫu nhiên.")
+        def priority(p):
+            x,y=p
+            return sum((1-c)*np.exp(-((x-u)**2+(y-v)**2)/145**2) for c,u,v,_ in stores)
+        pts.sort(key=priority,reverse=True)
+        best=pts[0]
+        nearby=[p for p in pts if (p[0]-best[0])**2+(p[1]-best[1])**2<135**2]
+        if len(nearby)<3:
+            raise RuntimeError("ONNX không tìm đủ điểm an toàn ở phía kho.")
+        log.info("Cụm kho: %s | %d điểm ONNX cùng phía, điểm đầu %s",
+                 [(name,x,y,round(c,3)) for c,x,y,name in stores],len(nearby),best)
+        return nearby

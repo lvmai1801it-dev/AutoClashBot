@@ -28,5 +28,5 @@ if errorlevel 1 (
     echo The existing .venv is not Python 3.12 x64. Rename it and run again.
     exit /b 1
 )
-".venv\Scripts\python.exe" main.py
+".venv\Scripts\python.exe" main.py %*
 exit /b %errorlevel%

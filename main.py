@@ -1,3 +1,4 @@
+import argparse
 import logging
 import sys
 from pathlib import Path
@@ -11,15 +12,24 @@ from system.config import Config
 from system.logger import configure
 
 MAX_EMPTY_FRAMES = 3
-_M4_INPUT_ACCEPTED = False  # MEmu Qt giữ Win32 mouse capture giữa DOWN và UP.
-
 def input_for(device: Device, lifecycle: Lifecycle) -> InputController:
-    """Không cấp input cho Core khi chưa đạt tiêu chí không giữ chuột."""
-    if not _M4_INPUT_ACCEPTED:
-        raise RuntimeError("M4 chưa nghiệm thu: RenderWindowWindow giữ quyền bắt chuột.")
+    """Chỉ phát thao tác khi Lifecycle RUNNING và Device còn hợp lệ."""
     return InputController(device, lambda: lifecycle.status is Status.RUNNING)
 
-def main() -> int:
+def main(argv=()) -> int:
+    parser = argparse.ArgumentParser(description="AutoClashBot 860x732")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--observe", action="store_true", help="Chỉ nhận diện; không gửi thao tác")
+    mode.add_argument("--attack", action="store_true", help="Chạy Battle thường trên tài khoản đang mở")
+    parser.add_argument("--model", type=Path, help="Đường dẫn deploy_zone.onnx")
+    parser.add_argument("--max-battles", type=int, help="Giới hạn số lần xác nhận tìm trận trong phiên")
+    parser.add_argument("--manual-rewards", action="store_true", help="Không tự chọn phần thưởng")
+    args = parser.parse_args(argv)
+    if args.max_battles is not None and args.max_battles < 1:
+        parser.error("--max-battles phải lớn hơn 0")
+    if args.attack and (not args.model or not args.model.is_file()):
+        parser.error("--attack cần --model trỏ tới deploy_zone.onnx đã xác minh")
+
     if sys.platform != "win32" or not sys.stdin.isatty():
         print("Hãy chạy run.bat trong cửa sổ console Windows.")
         return 2
@@ -47,6 +57,15 @@ def main() -> int:
     capture = Capture()
     capture_log = logging.getLogger("coc.CAPTURE")
     empty_frames = 0
+    feature = feature_session = vision = controller = None
+    if args.observe or args.attack:
+        try:
+            from features.attack import Attack
+            from vision.screen import Screen
+            vision = Screen(args.model if args.attack else None)
+        except (ImportError, OSError, RuntimeError) as error:
+            log.error("Không nạp được Vision M5: %s", error)
+            return 2
 
     def prepare_device() -> bool:
         nonlocal empty_frames
@@ -57,10 +76,12 @@ def main() -> int:
             capture_log.error("%s", error)
             return False
         empty_frames = 0
+        if feature is not None:
+            feature.fresh()
         return True
 
-    def capture_step() -> None:
-        nonlocal empty_frames
+    def capture_step(cancelled=None) -> None:
+        nonlocal empty_frames, feature, feature_session
         try:
             hwnd = device.check().render
             if hwnd != capture.hwnd:
@@ -80,6 +101,14 @@ def main() -> int:
             empty_frames = 0
             capture_log.info("Đã nhận lại frame hợp lệ.")
         log.debug("Frame %d, %.3f ms", frame.id, frame.duration_ns / 1_000_000)
+        if vision is not None:
+            if feature_session is not lifecycle.session:
+                feature_session = lifecycle.session
+                feature = Attack(vision, controller, args.max_battles,
+                                 reward_currency=not args.manual_rewards)
+            if feature.step(frame, cancelled or (lambda: False)):
+                log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)
+                lifecycle.stop()
 
     def stop_device() -> None:
         nonlocal empty_frames
@@ -90,8 +119,14 @@ def main() -> int:
             device.close()
 
     lifecycle = Lifecycle(prepare=prepare_device, cleanup=stop_device)
+    if args.attack:
+        controller = input_for(device, lifecycle)
     try:
-        run_loop(lifecycle, capture_step, read_key, config.loop_interval_ms)
+        interval = 125 if vision is not None else config.loop_interval_ms
+        if args.attack:
+            run_loop(lifecycle, capture_step, read_key, interval, cooperative=True)
+        else:
+            run_loop(lifecycle, capture_step, read_key, interval)
     except KeyboardInterrupt:
         log.info("Đã nhận Ctrl+C")
     finally:
@@ -100,4 +135,4 @@ def main() -> int:
     return 0
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

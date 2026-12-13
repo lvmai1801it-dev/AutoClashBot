@@ -158,15 +158,19 @@ class InputTests(unittest.TestCase):
         self.assertEqual([m[1] for m in self.messages()], [DOWN])
         self.assertIn("Không thể thả", caught.exception.__notes__[0])
 
-    def test_core_input_is_locked_until_mouse_capture_free(self):
-        with self.assertRaisesRegex(RuntimeError, "M4 chưa nghiệm thu"):
-            input_for(self.device, self.app)
+    def test_core_input_setup_does_not_dispatch_and_requires_ready_device(self):
+        controller = input_for(self.device, self.app)
+        self.device.check.assert_not_called()
+        self.send.assert_not_called()
+        self.app.status = Status.RUNNING
+        self.device.window = None
+        with self.assertRaisesRegex(RuntimeError, "Device"):
+            controller.click(1, 1)
         self.device.check.assert_not_called()
         self.send.assert_not_called()
 
     def test_core_state_gate_and_cleanup_after_stop(self):
-        with patch("main._M4_INPUT_ACCEPTED", True):
-            controller = input_for(self.device, self.app)
+        controller = input_for(self.device, self.app)
         for state in (Status.PAUSED, Status.STOPPING, Status.STOPPED, Status.STARTING, Status.ERROR):
             self.app.status = state
             with self.assertRaises(InterruptedError):

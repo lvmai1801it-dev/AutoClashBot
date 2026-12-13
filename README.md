@@ -55,16 +55,13 @@ Mỗi frame BGRX có stride 3.440 byte; X không phải alpha đáng tin cậy.
 Core giữ nhịp mặc định 500 ms, không ghi ảnh mỗi vòng, không chụp khi Pause.
 Ứng dụng không gửi thao tác vào game, không dùng ADB, OCR, GUI hoặc watchdog.
 
-## M4: Primitive input (chưa nghiệm thu)
+## M4: Primitive input
 
-Core hiện khóa input: MEmu Qt giữ quyền bắt chuột trong lúc nhận DOWN.
-Console vẫn chỉ điều khiển vòng chụp, không gửi thao tác.
-Xem [báo cáo M4](docs/M4_Input_Controller_Report.md) để biết điều kiện cần sửa.
-
-Khi được nghiệm thu, `main.input_for(device, lifecycle)` sẽ cấp `click(x, y)`,
-`long_press(x, y, duration_ms)` và `swipe(x1, y1, x2, y2, duration_ms)`
-khi Core RUNNING và Device đã sẵn sàng. Input dùng tọa độ client 860x732
-của Render HWND đã xác minh; không có lệnh input trong console.
+Console mặc định vẫn chỉ chụp hình. M5 dùng `main.input_for(device, lifecycle)`
+sau khi chủ dự án cho phép Win32 mouse capture tạm thời giữa DOWN/UP.
+Controller vẫn yêu cầu RUNNING, đúng instance/Render HWND và tọa độ client 860×732.
+Các báo cáo [M4](docs/M4_Input_Controller_Report.md), [M4.1](docs/M4_1_Input_Reliability_Report.md)
+và [M4.3](docs/M4_3_Input_Final_Report.md) giữ nguyên kết quả cũ.
 Có thể truyền `cancelled` để kiểm tra yêu cầu hủy trong lúc giữ hoặc vuốt.
 Kết quả `True` chỉ xác nhận Windows đã xử lý thông điệp, không xác nhận
 Android hoặc game đã thực hiện hành động. Không tự gửi lại nếu kết quả chưa rõ.
@@ -74,3 +71,34 @@ Trong bước input đơn luồng, `run_loop(..., cooperative=True)` cấp callb
 trong lúc giữ hoặc vuốt được thi hành sau khi đã thử thả trên HWND ban đầu;
 Ctrl+C đi qua cùng đường dọn dẹp. Console chạy thường vẫn chỉ chụp ảnh.
 Xem [báo cáo M4.1](docs/M4_1_Input_Reliability_Report.md).
+
+
+## M5: Battle thường, All Troops
+
+Từ thư mục dự án trên Windows:
+
+```bat
+run.bat
+.venv\Scripts\python.exe -m pip install -r requirements-m5.txt
+run.bat --observe
+run.bat --attack --model "F:\ForkCOC\Clashofclans-REKTBOT\runtime\models\deploy_zone.onnx" --max-battles 2
+```
+
+- Lần `run.bat` đầu tạo môi trường; dùng `Q` để thoát trước khi cài dependency M5.
+  Bỏ `--max-battles` nếu chạy đến lúc người dùng Pause/Stop/Quit.
+  `--observe` chỉ nhận diện. `S` bắt đầu, `P` tạm dừng, `R` tiếp tục,
+  `T` kết thúc phiên, `Q` thoát. Không tự chạy khi mở cửa sổ.
+- Dùng MEmu 860×732, giao diện tiếng Anh, làng chính. Không bật Ranked,
+  đổi tài khoản, dùng Gems, chỉnh game hay tự đầu hàng. Battle thường có thể
+  trừ phí tìm trận bằng Gold và thay đổi trạng thái tài khoản.
+- Model CPU `deploy_zone.onnx` phải là model 3 lớp đã thử (vùng thả, vùng cấm, UI).
+  Không tải hoặc nhúng model vào repo. Điểm thả chỉ lấy từ vùng hợp lệ gần cụm
+  kho nhận diện được; thiếu cụm đáng tin thì dừng, không thả tọa độ dự phòng.
+- Ảnh mẫu được tách `assets/templates/ui`, `troops`, `heroes`, `popups`, `storages`.
+  Đặt mẫu quân theo tên; bot nhận dạng theo ô hiện tại. Thẻ lạ có thể làm bot
+  dừng an toàn. Hiện chạy không lọc tài nguyên, không cần OCR.
+- Popup ưu tiên vật phẩm sự kiện, thẻ báo đầy thì chọn thẻ lính đã nhận diện.
+  Không xác định được thẻ thì không bấm. Dùng `--manual-rewards` để tự chọn.
+- Chỉ tính trận hoàn tất sau khi thấy kết quả và về HOME.
+  Xem [báo cáo M5](docs/M5_Continuous_Attack_Report.md) để phân biệt kết quả
+  thật với giới hạn chưa kiểm chứng.

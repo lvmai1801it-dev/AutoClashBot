@@ -1,0 +1,132 @@
+import importlib.util
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+if not all(importlib.util.find_spec(m) for m in ("cv2","numpy")):
+    raise unittest.SkipTest("Cài requirements-m5.txt để chạy bài M5.")
+import numpy as np
+from features.attack import Attack
+from vision.screen import Screen, MARKS
+
+class AttackTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = 0.
+        self.i = 0
+        self.v = Mock()
+        self.v.return_button = (430,592)
+        self.input = Mock()
+        self.a = Attack(self.v,self.input,clock=lambda:self.clock)
+        self.time = patch('features.attack.perf_counter_ns',return_value=0)
+        self.time.start()
+        self.addCleanup(self.time.stop)
+
+    def on(self,state, hwnd=1, advance=.2, cancelled=lambda:False, frame_id=None):
+        self.clock += advance
+        self.i += 1
+        self.v.read.return_value=state
+        return self.a.step(SimpleNamespace(id=self.i if frame_id is None else frame_id,
+                                           started_ns=1,hwnd=hwnd),cancelled)
+
+    def enter(self):
+        self.on("HOME")
+        self.on("ATTACK_MENU");self.on("ATTACK_MENU")
+        self.on("ARMY_CONFIRM");self.on("ARMY_CONFIRM")
+        self.on("SEARCHING")
+
+    def test_never_repeats_unverified_click(self):
+        self.on("HOME")
+        self.on("HOME",frame_id=1,advance=10)
+        self.input.click.assert_called_once()
+        with self.assertRaisesRegex(RuntimeError,"không gửi lại"):
+            self.on("UNKNOWN")
+        self.input.click.assert_called_once()
+
+    def test_counts_only_after_home_and_starts_next_in_same_feature(self):
+        self.enter()
+        for _ in range(2):
+            self.on("BATTLE_RESULT")
+            self.assertTrue(self.a.results)
+            old=self.a.completed
+            self.on("HOME")
+            self.assertEqual(self.a.completed,old)
+            self.on("HOME")
+            self.assertEqual(self.a.completed,old+1)
+            self.assertEqual(self.a.drops,0)
+            self.on("ATTACK_MENU");self.on("ATTACK_MENU")
+            self.on("ARMY_CONFIRM");self.on("ARMY_CONFIRM")
+            self.on("SEARCHING")
+        self.assertEqual((self.a.started,self.a.completed),(3,2))
+
+    def test_limit_does_not_reopen_menu(self):
+        self.a.limit=1;self.enter()
+        self.on("BATTLE_RESULT")
+        self.on("HOME")
+        self.assertTrue(self.on("HOME"))
+        self.assertEqual(self.input.click.call_count,4)
+
+    def test_cancel_does_not_send_and_recaptures_after_resume(self):
+        self.on("HOME",cancelled=lambda:True)
+        self.input.click.assert_not_called()
+        self.enter()
+        self.a.points=[(180,220)]; self.a.drops=3
+        self.a.fresh()
+        self.assertIsNone(self.a.points)
+        self.assertEqual(self.a.drops,3)
+        with self.assertRaisesRegex(RuntimeError,"HWND"):
+            self.on("IN_BATTLE",hwnd=2)
+        self.assertEqual(self.input.click.call_count,3)
+
+    def test_unknown_and_missing_deployment_cluster_do_not_click(self):
+        self.on("UNKNOWN")
+        self.input.click.assert_not_called()
+        self.enter()
+        self.v.deck.return_value=[(0,"troops","dragon")]
+        self.v.drop_points.side_effect=RuntimeError("Không xác minh kho")
+        with self.assertRaisesRegex(RuntimeError,"Không xác minh kho"):
+            self.on("OPPONENT_FOUND")
+        self.assertEqual(self.input.click.call_count,3)
+
+    def test_reward_click_once_does_not_reset_troops(self):
+        self.enter()
+        self.a.reward_currency=True
+        self.a.drops=5
+        self.v.popup="reward";self.v.reward_target.return_value=(200,469)
+        self.on("POPUP");self.on("POPUP");self.on("IN_BATTLE");self.on("POPUP")
+        self.assertEqual(self.input.click.call_count,4)
+        self.assertEqual(self.a.drops,5)
+        self.on("IN_BATTLE");self.on("IN_BATTLE")
+        self.assertIsNone(self.a.reward_wait)
+
+    def test_recognizes_two_home_anchors_but_not_one(self):
+        v=Screen()
+        b=np.zeros((732,860,4), np.uint8)
+        for name in ("home","build"):
+            x,y,x2,y2=MARKS[name]
+            b[y:y2,x:x2,:3]=v.templates[name][:,:,None]
+            self.assertEqual(v.read(SimpleNamespace(width=860,height=732,stride=3440,pixels=b.tobytes())),
+                             "HOME" if name=="build" else "UNKNOWN")
+
+    def test_catalog_names_do_not_pin_troops_to_fixed_slots(self):
+        v=Screen();v.gray=np.zeros((732,860),np.uint8);v.bgr=np.zeros((732,860,3),np.uint8)
+        for name,role,x in [("barbarian_king","heroes",64),("dragon","troops",143)]:
+            t=v.catalog[role,name];h,w=t.shape
+            v.gray[663:663+h,x-w//2:x-w//2+w]=t
+        self.assertEqual(v.deck(),[(1,"troops","dragon"),(0,"heroes","barbarian_king")])
+
+
+    def test_reward_prefers_currency_then_uses_recognized_troop_if_full(self):
+        v=Screen()
+        v.gray=np.zeros((732,860),np.uint8)
+        def put(name,x,y):
+            t=v.templates[name]
+            h,w=t.shape
+            v.gray[y:y+h,x:x+w]=t
+            return x+w//2,y+h//2
+        wood=put("currency",120,465)
+        troop=put("battle_reward_troop_frost_yeti",490,380)
+        self.assertEqual(v.reward_target(),wood)
+        put("full",130,285)
+        self.assertEqual(v.reward_target(),troop)
+        v.gray[350:450,470:740]=0
+        self.assertIsNone(v.reward_target())
