@@ -47,6 +47,7 @@ class Screen:
         self.gray = self.bgr = None
         self.return_button = (430, 592)
         self.popup = None
+        self.popup_anchor = None
 
     def read(self, frame):
         if (frame.width, frame.height, frame.stride) != (860, 732, 3440):
@@ -54,7 +55,8 @@ class Screen:
         bgra = np.frombuffer(frame.pixels, np.uint8).reshape(732, 860, 4)
         self.bgr = cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
         self.gray = cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY)
-        self.popup = next((name for name in POPUPS if self.locate(name, (215,78,650,490))), None)
+        self.popup,self.popup_anchor = next(((name,pt) for name in POPUPS
+            if (pt:=self.locate(name,(215,78,650,490))) is not None), (None,None))
         if self.popup:
             return "POPUP"
         if self.hit("result") and self.hit("return"):
@@ -141,6 +143,16 @@ class Screen:
 
     def known(self,i,role,name):
         return self._portrait(i,self.catalog[(role,name)])>=.72
+
+    def reward_progress(self):
+        if self.popup_anchor is None:
+            return None
+        x,y=self.popup_anchor
+        bar=self.bgr[y+20:y+35,max(0,x-215):min(860,x+215)]
+        b,g,r=cv2.split(bar)
+        bright=(r>190)&(g>135)&(g<240)&(b<110)
+        width=np.count_nonzero(bright.sum(axis=0)>=3)
+        return width if width>=5 else None
 
     def reward_target(self):
         # Chỉ bấm vùng thân thẻ đã đối chiếu từ UI compact, không bấm nhãn ở chân thẻ.

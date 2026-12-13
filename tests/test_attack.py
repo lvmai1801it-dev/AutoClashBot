@@ -92,7 +92,8 @@ class AttackTests(unittest.TestCase):
         self.a.reward_currency=True
         self.a.drops=5
         self.v.popup="reward";self.v.reward_target.return_value=(200,469)
-        self.on("POPUP");self.on("POPUP");self.on("IN_BATTLE");self.on("POPUP")
+        self.v.reward_progress.return_value=120
+        self.on("POPUP");self.on("POPUP",advance=10);self.on("IN_BATTLE");self.on("POPUP")
         self.assertEqual(self.input.click.call_count,4)
         self.assertEqual(self.a.drops,5)
         self.on("IN_BATTLE");self.on("IN_BATTLE")

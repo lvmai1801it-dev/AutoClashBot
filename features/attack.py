@@ -29,6 +29,7 @@ class Attack:
         self.rechecked_zone = False
         self.reward_currency = reward_currency
         self.reward_wait = None
+        self.reward_bar = None
         self.active = False
         self.results = False
         self.screen = ""
@@ -75,8 +76,13 @@ class Attack:
                 raise RuntimeError("Mất kết nối hoặc cần tải lại; dừng an toàn, không tự đăng nhập.")
             self.popup_absent=0
             if self.reward_wait is not None:
-                if tick-self.reward_wait>8:
-                    raise RuntimeError("Popup thưởng chưa đóng sau thao tác; không nhận lại.")
+                width=self.vision.reward_progress()
+                if width is not None and (self.reward_bar is None or abs(width-self.reward_bar)>=5):
+                    log.debug("Đếm ngược popup thưởng: %d px; không phát lại click",width)
+                    self.reward_bar=width
+                # Một số bộ chọn chỉ đóng khi hết countdown. Chờ frame mới, không chặn phím hay click lại.
+                if tick-self.reward_wait>24:
+                    raise RuntimeError("Popup thưởng chưa đóng sau hết thời hạn chờ; không nhận lại.")
                 return False
             target = self.vision.reward_target() if self.reward_currency else None
             if not target:
@@ -84,6 +90,7 @@ class Attack:
                     raise RuntimeError("Popup thưởng chưa có lựa chọn đã xác minh.")
                 return False
             self.reward_wait=tick
+            self.reward_bar=self.vision.reward_progress()
             self.controller.click(*target,cancelled=cancelled)
             log.info("Đã gửi lựa chọn thưởng tại %s, đang xác minh popup đóng.", target)
             return False
@@ -91,6 +98,7 @@ class Attack:
             self.popup_absent+=1
             if self.popup_absent < 2:return False
             self.reward_wait=None
+            self.reward_bar=None
             log.info("Popup thưởng đã đóng.")
             return False
         if self.pending:
