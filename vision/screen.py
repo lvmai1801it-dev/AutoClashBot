@@ -115,6 +115,9 @@ class Screen:
             return -1.
         return float(cv2.matchTemplate(r,art,cv2.TM_CCOEFF_NORMED).max())
 
+    def scout_stamp(self):
+        return self.gray[6:42,47:195].copy()
+
     def deck(self):
         cards=[]
         count=0
@@ -239,7 +242,7 @@ class Screen:
             raise RuntimeError("Model chưa tìm đủ điểm hợp lệ để chạy All Troops an toàn.")
         stores=self.resource_hits(cls,"collectors")
         if not stores:
-            raise RuntimeError("Không xác minh được cụm công trình khai thác; không thả quân ngẫu nhiên.")
+            return []
         def priority(p):
             x,y=p
             return sum((1-c)*np.exp(-((x-u)**2+(y-v)**2)/145**2) for c,u,v,_ in stores)
@@ -247,7 +250,7 @@ class Screen:
         best=pts[0]
         nearby=[p for p in pts if (p[0]-best[0])**2+(p[1]-best[1])**2<135**2]
         if len(nearby)<3:
-            raise RuntimeError("ONNX không tìm đủ điểm an toàn ở phía công trình khai thác.")
+            return []
         log.info("Cụm khai thác: %s | %d điểm ONNX cùng phía, điểm đầu %s",
                  [(name,x,y,round(c,3)) for c,x,y,name in stores],len(nearby),best)
         return nearby

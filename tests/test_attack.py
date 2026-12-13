@@ -130,3 +130,29 @@ class AttackTests(unittest.TestCase):
         self.assertEqual(v.reward_target(),(troop[0],troop[1]-78))
         v.gray[430:520,550:775]=0
         self.assertIsNone(v.reward_target())
+
+    def test_no_collector_skips_only_from_fresh_scout_and_counts_budget(self):
+        self.a.limit=2
+        self.enter()
+        self.v.deck.return_value=[(0,"troops","dragon")]
+        self.v.drop_points.return_value=[]
+        self.v.scout_stamp.return_value=np.zeros((20,50),np.uint8)
+        self.on("OPPONENT_FOUND")
+        self.assertEqual(self.input.click.call_count,3)
+        self.on("OPPONENT_FOUND");self.on("OPPONENT_FOUND")
+        self.input.click.assert_called_with(778,568,cancelled=unittest.mock.ANY)
+        self.on("OPPONENT_FOUND")
+        self.assertEqual(self.input.click.call_count,4)
+        self.on("SEARCHING");self.on("OPPONENT_FOUND");self.on("OPPONENT_FOUND")
+        with self.assertRaisesRegex(RuntimeError,"giới hạn"):
+            self.on("OPPONENT_FOUND")
+        self.assertEqual((self.a.started,self.a.completed,self.a.skipped),(2,0,1))
+
+    def test_no_collector_after_countdown_never_clicks_next_or_surrender(self):
+        self.enter()
+        self.v.deck.return_value=[(0,"troops","dragon")]
+        self.v.drop_points.return_value=[]
+        self.on("OPPONENT_FOUND");self.on("IN_BATTLE")
+        with self.assertRaisesRegex(RuntimeError,"màn trinh sát"):
+            self.on("IN_BATTLE")
+        self.assertEqual(self.input.click.call_count,3)

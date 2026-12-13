@@ -24,6 +24,9 @@ class Attack:
     def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False):
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.started = self.completed = 0
+        self.skipped = 0
+        self.consecutive_skips = 0
+        self.rechecked_zone = False
         self.reward_currency = reward_currency
         self.reward_wait = None
         self.active = False
@@ -42,6 +45,7 @@ class Attack:
     def fresh(self):
         # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
         self.points = None
+        self.rechecked_zone = False
         self.since = self.clock()
 
     def _send(self, frame, cancelled, xy, name, verified, timeout):
@@ -112,6 +116,7 @@ class Attack:
                 self.active = self.results = False
                 self.card = self.drops = 0
                 self.points = self.engaged_at = self.deck = None
+                self.rechecked_zone = False
                 log.info("Hoàn thành trận số %d", self.completed)
             if self.limit is not None and self.started >= self.limit:
                 return True
@@ -128,7 +133,7 @@ class Attack:
         elif state in ("OPPONENT_FOUND","IN_BATTLE") and self.active:
             if self.engaged_at is None:
                 self.engaged_at = tick
-            self._deploy(frame,cancelled)
+            self._deploy(state,frame,cancelled)
         elif state == "BATTLE_RESULT" and self.active:
             self.results = True
             self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME",18)
@@ -141,7 +146,7 @@ class Attack:
             raise RuntimeError("Không nhận được kết quả trận trong thời hạn.")
         return False
 
-    def _deploy(self, frame, cancelled):
+    def _deploy(self, state, frame, cancelled):
         if self.deck is None:
             self.deck=self.vision.deck()
             log.info("Thanh quân: %s", ", ".join(name for _,_,name in self.deck))
@@ -149,7 +154,29 @@ class Attack:
             return
         if self.points is None:
             self.points = self.vision.drop_points()
+            if not self.points and state=="OPPONENT_FOUND" and not self.rechecked_zone:
+                # The scout label may appear one frame before the map is fully visible.
+                self.rechecked_zone = True
+                self.points = None
+                log.info("Chưa đủ dấu hiệu collector; đối chiếu thêm một frame mới.")
+            return  # Lấy frame mới sau suy luận trước khi quyết định bấm bất kỳ nút nào.
+        if not self.points:
+            if state != "OPPONENT_FOUND" or self.drops:
+                raise RuntimeError("Không có điểm phía collector và không còn ở màn trinh sát; không thao tác.")
+            if self.consecutive_skips >= 2 or (self.limit is not None and self.started >= self.limit):
+                raise RuntimeError("Đã đạt giới hạn bỏ qua/tìm đối thủ; không mở thêm trận.")
+            old=self.vision.scout_stamp()
+            self.skipped += 1
+            self.consecutive_skips += 1
+            self.started += 1
+            self.deck = self.points = self.engaged_at = None
+            self.rechecked_zone = False
+            self.card = self.drops = 0
+            self._send(frame,cancelled,(778,568),"Bỏ qua đối thủ thiếu cụm collector",
+                       lambda s:s=="SEARCHING" or (s=="OPPONENT_FOUND" and
+                           np.abs(self.vision.scout_stamp().astype(np.int16)-old).mean()>22),12)
             return
+        self.consecutive_skips=0
         i,role,name=self.deck[self.card]
         troop=role=="troops"
         if troop and not self.vision.remaining(i):

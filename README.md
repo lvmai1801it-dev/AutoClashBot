@@ -93,7 +93,8 @@ run.bat --attack --model "F:\ForkCOC\Clashofclans-REKTBOT\runtime\models\deploy_
   trừ phí tìm trận bằng Gold và thay đổi trạng thái tài khoản.
 - Model CPU `deploy_zone.onnx` phải là model 3 lớp đã thử (vùng thả, vùng cấm, UI).
   Không tải hoặc nhúng model vào repo. Điểm thả chỉ lấy từ vùng hợp lệ gần cụm Mỏ Vàng, Máy Thu Elixir hoặc Máy Khoan Dầu Đen nhận diện được;
-  thiếu cụm đáng tin thì dừng, không thả tọa độ dự phòng.
+  thiếu cụm đáng tin thì chỉ bấm Next khi nút đã được xác minh ở màn trinh sát.
+  Lượt Next tính vào giới hạn tìm trận; tối đa hai lần bỏ liên tiếp, không tự đầu hàng.
 - Ảnh mẫu được tách `assets/templates/ui`, `troops`, `heroes`, `popups`, `collectors` và `storages`.
   Đặt mẫu quân theo tên; bot nhận dạng theo ô hiện tại. Thẻ lạ có thể làm bot
   dừng an toàn. Hiện chạy không lọc tài nguyên, không cần OCR.
