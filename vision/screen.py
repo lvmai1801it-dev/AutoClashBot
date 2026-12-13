@@ -13,7 +13,7 @@ MARKS = {
     "army": (159, 179, 233, 201), "confirm": (661, 520, 795, 551),
     "search": (258, 379, 602, 405), "loading": (377, 636, 457, 654),
     "next": (706, 548, 846, 589), "scout": (372, 9, 487, 28),
-    "battle": (380, 9, 486, 28), "surrender": (21, 586, 116, 608),
+    "battle": (380, 9, 486, 28),
     "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
 }
 POPUPS = ("reward", "reward_end", "connection", "inactivity")
@@ -30,13 +30,14 @@ class Screen:
         self.templates = {p.stem:load(p) for cat in ("ui","popups") for p in (ASSETS/cat).glob("*.png")}
         self.catalog = {(cat,p.stem):load(p) for cat in ("troops","heroes") for p in (ASSETS/cat).glob("*.png")}
         # Tiền xử lý các kích thước mẫu kho một lần. Chỉ khớp trong vùng bản đồ của frame hiện tại.
-        self.store_patterns = []
-        for p in (ASSETS/"storages").glob("*.png"):
-            patch=cv2.imread(str(p),cv2.IMREAD_UNCHANGED)
-            for scale in (.28,.34,.40,.47,.54,.62):
-                z=cv2.resize(patch,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
-                mask=cv2.erode((z[:,:,3]>200).astype(np.uint8),np.ones((3,3),np.uint8))
-                if mask.sum()>=40:self.store_patterns.append((p.stem,z[:,:,:3].copy(),mask))
+        self.resource_patterns = {"collectors": [], "storages": []}
+        for folder, patterns in self.resource_patterns.items():
+            for p in (ASSETS/folder).glob("*.png"):
+                patch=cv2.imread(str(p),cv2.IMREAD_UNCHANGED)
+                for scale in (.28,.34,.40,.47,.54,.62):
+                    z=cv2.resize(patch,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
+                    mask=cv2.erode((z[:,:,3]>200).astype(np.uint8),np.ones((3,3),np.uint8))
+                    if mask.sum()>=40:patterns.append((p.stem,z[:,:,:3].copy(),mask))
         self.zone = None
         if zone is not None:
             import onnxruntime as ort
@@ -139,14 +140,25 @@ class Screen:
         return self._portrait(i,self.catalog[(role,name)])>=.72
 
     def reward_target(self):
-        currency=self.locate("currency",(85,220,778,560),.87)
-        if currency is None:return None
-        x,y=currency
-        region=(max(0,x-105),max(0,y-280),min(860,x+105),min(732,y+40))
-        if self.locate("full",region,.86) is None:return currency
-        for name in sorted(self.templates):
-            if name.startswith("battle_reward_troop_"):
-                if hit:=self.locate(name,(85,228,778,578),.87):return hit
+        # Chỉ bấm vùng thân thẻ đã đối chiếu từ UI compact, không bấm nhãn ở chân thẻ.
+        slots=((95,291),(325,540),(550,775))
+        full_currency=False
+        for left,right in slots:
+            currency=self.locate("currency",(left,412,right,515),.86)
+            if currency is None:
+                continue
+            if self.locate("full",(left,228,right,321),.86) is None:
+                return currency[0],currency[1]-55
+            full_currency=True
+        if not full_currency:
+            return None
+        for left,right in slots:
+            if self.locate("full",(left,228,right,321),.86):
+                continue
+            for name in sorted(self.templates):
+                if name.startswith("battle_reward_troop_"):
+                    if hit:=self.locate(name,(left,402,right,530),.87):
+                        return hit[0],hit[1]-78
         return None
 
     def selected(self, i):
@@ -165,19 +177,19 @@ class Screen:
         b=self.bgr[661:702,x-18:x+18].astype(np.int16)
         return bool((b.max(2)-b.min(2)).mean()>24)
 
-    def storage_hits(self,cls):
+    def resource_hits(self,cls,kind):
         roi=cv2.resize(self.bgr,(430,366),interpolation=cv2.INTER_AREA)[72:268,42:406]
         centers=[]
-        for name,patch,mask in self.store_patterns:
+        for name,patch,mask in self.resource_patterns[kind]:
             h,w=patch.shape[:2]
             costs=cv2.matchTemplate(roi,patch,cv2.TM_SQDIFF_NORMED,mask=mask)
             costs[~np.isfinite(costs)]=4
             for _ in range(3):
                 score,_,(x,y),_=cv2.minMaxLoc(costs)
-                if score > .094:break
+                if score > (.090 if kind=="collectors" else .094):break
                 px,py=round((42+x+w/2)*2),round((72+y+h/2)*2)
                 costs[max(0,y-10):y+11,max(0,x-10):x+11]=4
-                if (cls[py-8:py+9,px-8:px+9]==1).mean()>.85:
+                if (cls[py-8:py+9,px-8:px+9]==1).mean()>(.61 if kind=="collectors" else .85):
                     centers.append((score,px,py,name))
         kept=[]
         for item in sorted(centers):
@@ -225,9 +237,9 @@ class Screen:
                     break
         if len(pts) < 8:
             raise RuntimeError("Model chưa tìm đủ điểm hợp lệ để chạy All Troops an toàn.")
-        stores=self.storage_hits(cls)
+        stores=self.resource_hits(cls,"collectors")
         if not stores:
-            raise RuntimeError("Không xác minh được một cụm kho tài nguyên; không thả quân ngẫu nhiên.")
+            raise RuntimeError("Không xác minh được cụm công trình khai thác; không thả quân ngẫu nhiên.")
         def priority(p):
             x,y=p
             return sum((1-c)*np.exp(-((x-u)**2+(y-v)**2)/145**2) for c,u,v,_ in stores)
@@ -235,7 +247,7 @@ class Screen:
         best=pts[0]
         nearby=[p for p in pts if (p[0]-best[0])**2+(p[1]-best[1])**2<135**2]
         if len(nearby)<3:
-            raise RuntimeError("ONNX không tìm đủ điểm an toàn ở phía kho.")
-        log.info("Cụm kho: %s | %d điểm ONNX cùng phía, điểm đầu %s",
+            raise RuntimeError("ONNX không tìm đủ điểm an toàn ở phía công trình khai thác.")
+        log.info("Cụm khai thác: %s | %d điểm ONNX cùng phía, điểm đầu %s",
                  [(name,x,y,round(c,3)) for c,x,y,name in stores],len(nearby),best)
         return nearby

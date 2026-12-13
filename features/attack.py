@@ -71,7 +71,7 @@ class Attack:
                 raise RuntimeError("Mất kết nối hoặc cần tải lại; dừng an toàn, không tự đăng nhập.")
             self.popup_absent=0
             if self.reward_wait is not None:
-                if tick-self.reward_wait>4:
+                if tick-self.reward_wait>8:
                     raise RuntimeError("Popup thưởng chưa đóng sau thao tác; không nhận lại.")
                 return False
             target = self.vision.reward_target() if self.reward_currency else None
@@ -81,7 +81,7 @@ class Attack:
                 return False
             self.reward_wait=tick
             self.controller.click(*target,cancelled=cancelled)
-            log.info("Đã gửi lựa chọn điểm sự kiện, đang xác minh popup đóng.")
+            log.info("Đã gửi lựa chọn thưởng tại %s, đang xác minh popup đóng.", target)
             return False
         if self.reward_wait is not None:
             self.popup_absent+=1

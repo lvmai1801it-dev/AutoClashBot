@@ -124,9 +124,9 @@ class AttackTests(unittest.TestCase):
             v.gray[y:y+h,x:x+w]=t
             return x+w//2,y+h//2
         wood=put("currency",120,465)
-        troop=put("battle_reward_troop_frost_yeti",490,380)
-        self.assertEqual(v.reward_target(),wood)
-        put("full",130,285)
-        self.assertEqual(v.reward_target(),troop)
-        v.gray[350:450,470:740]=0
+        troop=put("battle_reward_troop_frost_yeti",570,443)
+        self.assertEqual(v.reward_target(),(wood[0],wood[1]-55))
+        put("full",130,265)
+        self.assertEqual(v.reward_target(),(troop[0],troop[1]-78))
+        v.gray[430:520,550:775]=0
         self.assertIsNone(v.reward_target())
