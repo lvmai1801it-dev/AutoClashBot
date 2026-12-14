@@ -21,10 +21,17 @@ def main(argv=()) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--observe", action="store_true", help="Chỉ nhận diện; không gửi thao tác")
     mode.add_argument("--attack", action="store_true", help="Chạy Battle thường trên tài khoản đang mở")
+    mode.add_argument("--storage", action="store_true", help="Đọc sức chứa và Builder ở làng; không đánh")
     parser.add_argument("--model", type=Path, help="Đường dẫn deploy_zone.onnx")
     parser.add_argument("--max-battles", type=int, help="Giới hạn số lần xác nhận tìm trận trong phiên")
     parser.add_argument("--manual-rewards", action="store_true", help="Không tự chọn phần thưởng")
+    parser.add_argument("--min-gold", type=int, default=50000)
+    parser.add_argument("--min-elixir", type=int, default=50000)
+    parser.add_argument("--min-dark", type=int, default=0)
     args = parser.parse_args(argv)
+    loot_min = {"gold": args.min_gold, "elixir": args.min_elixir, "dark": args.min_dark}
+    if any(v < 0 for v in loot_min.values()):
+        parser.error("Ngưỡng loot không được âm.")
     if args.max_battles is not None and args.max_battles < 1:
         parser.error("--max-battles phải lớn hơn 0")
     if args.attack and (not args.model or not args.model.is_file()):
@@ -58,9 +65,10 @@ def main(argv=()) -> int:
     capture_log = logging.getLogger("coc.CAPTURE")
     empty_frames = 0
     feature = feature_session = vision = controller = None
-    if args.observe or args.attack:
+    if args.observe or args.attack or args.storage:
         try:
             from features.attack import Attack
+            from features.storage import StorageScan
             from vision.screen import Screen
             vision = Screen(args.model if args.attack else None)
         except (ImportError, OSError, RuntimeError) as error:
@@ -104,10 +112,12 @@ def main(argv=()) -> int:
         if vision is not None:
             if feature_session is not lifecycle.session:
                 feature_session = lifecycle.session
-                feature = Attack(vision, controller, args.max_battles,
-                                 reward_currency=not args.manual_rewards)
+                feature = (StorageScan(vision, controller) if args.storage else
+                           Attack(vision, controller, args.max_battles,
+                                  reward_currency=not args.manual_rewards, loot_min=loot_min))
             if feature.step(frame, cancelled or (lambda: False)):
-                log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)
+                if args.attack:
+                    log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)
                 lifecycle.stop()
 
     def stop_device() -> None:
@@ -119,11 +129,11 @@ def main(argv=()) -> int:
             device.close()
 
     lifecycle = Lifecycle(prepare=prepare_device, cleanup=stop_device)
-    if args.attack:
+    if args.attack or args.storage:
         controller = input_for(device, lifecycle)
     try:
         interval = 125 if vision is not None else config.loop_interval_ms
-        if args.attack:
+        if args.attack or args.storage:
             run_loop(lifecycle, capture_step, read_key, interval, cooperative=True)
         else:
             run_loop(lifecycle, capture_step, read_key, interval)

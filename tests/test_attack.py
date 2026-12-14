@@ -91,13 +91,91 @@ class AttackTests(unittest.TestCase):
         self.enter()
         self.a.reward_currency=True
         self.a.drops=5
-        self.v.popup="reward";self.v.reward_target.return_value=(200,469)
+        self.v.popup="reward";self.v.reward_target.return_value=((200,469),None)
         self.v.reward_progress.return_value=120
-        self.on("POPUP");self.on("POPUP",advance=10);self.on("IN_BATTLE");self.on("POPUP")
+        self.on("POPUP");self.on("POPUP",advance=1.7);self.on("POPUP");self.on("POPUP",advance=10);self.on("IN_BATTLE");self.on("POPUP")
         self.assertEqual(self.input.click.call_count,4)
         self.assertEqual(self.a.drops,5)
         self.on("IN_BATTLE");self.on("IN_BATTLE")
         self.assertIsNone(self.a.reward_wait)
+
+    def test_reward_waits_for_animation_and_stable_target(self):
+        self.a.active=self.a.reward_currency=True
+        self.v.popup="reward"
+        self.v.reward_target.side_effect=[((665,358),"event_yeti"),
+                                          ((665,346),"event_yeti"),
+                                          ((665,346),"event_yeti")]
+        self.on("POPUP");self.on("POPUP",advance=1.2)
+        self.v.reward_target.assert_not_called()
+        self.on("POPUP",advance=.5);self.on("POPUP")
+        self.input.click.assert_not_called()
+        self.on("POPUP")
+        self.input.click.assert_called_once_with(665,346,cancelled=unittest.mock.ANY)
+        self.assertEqual(self.a.reward_troop,"event_yeti")
+
+    def test_granted_event_troop_appends_after_spent_army_and_deploys(self):
+        self.a.active=self.a.reward_currency=True
+        self.a.deck=[(0,"troops","dragon"),(3,"heroes","warden_live")]
+        self.a.card=2
+        self.a.drops=9
+        self.a.points=[(160,220)]
+        self.v.popup="reward"
+        self.v.reward_target.return_value=((662,348),"event_cookie")
+        self.v.reward_progress.return_value=120
+        self.v.event_slots.side_effect=[(),(5,),(5,)]
+        self.v.troop_count.return_value=2
+        self.v.known.return_value=True
+        self.v.selected.return_value=False
+        self.on("POPUP");self.on("POPUP",advance=1.7);self.on("POPUP")
+        self.on("IN_BATTLE");self.on("IN_BATTLE")
+        self.on("IN_BATTLE");self.on("IN_BATTLE")
+        self.input.click.assert_called_once()
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.deck[-1],(5,"troops","event_cookie"))
+        self.on("IN_BATTLE")
+        self.input.click.assert_called_with(437,690,cancelled=unittest.mock.ANY)
+        self.v.selected.return_value=True
+        self.on("IN_BATTLE")
+        self.on("IN_BATTLE")
+        self.input.click.assert_called_with(160,220,cancelled=unittest.mock.ANY)
+        self.assertEqual(self.a.drops,10)
+
+    def test_unconfirmed_event_troop_does_not_click(self):
+        self.a.active=True;self.a.deck=[];self.a.points=[(160,220)]
+        self.a.event_reward=("event_cookie",2.5,())
+        self.v.event_slots.return_value=(4,5)
+        self.on("IN_BATTLE");self.on("IN_BATTLE",advance=3)
+        self.assertIsNone(self.a.event_reward)
+        self.assertEqual(self.a.deck,[])
+        self.input.click.assert_not_called()
+
+    def test_deploy_requires_exact_ocr_decrement(self):
+        self.a.active=True
+        self.a.points=[(160,220)]
+        self.a.deck=[(0,"troops","dragon")]
+        self.v.known.return_value=self.v.selected.return_value=True
+        self.v.troop_count.return_value=5
+        self.on("IN_BATTLE")
+        self.input.click.assert_called_once_with(160,220,cancelled=unittest.mock.ANY)
+        for value in (None,5,3):
+            self.v.troop_count.return_value=value
+            self.on("IN_BATTLE")
+            self.assertIsNotNone(self.a.pending)
+        self.v.troop_count.return_value=4
+        self.on("IN_BATTLE")
+        self.assertIsNone(self.a.pending)
+        self.input.click.assert_called_once()
+
+    def test_unknown_troop_ocr_does_not_drop_or_mark_empty(self):
+        self.a.active=True
+        self.a.points=[(160,220)]
+        self.a.deck=[(0,"troops","dragon")]
+        self.v.troop_count.return_value=None
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.card,0)
+        with self.assertRaises(RuntimeError):
+            self.on("IN_BATTLE",advance=3)
+        self.input.click.assert_not_called()
 
     def test_clear_star_bonus_before_opening_battle(self):
         self.a.reward_currency=True
@@ -118,6 +196,15 @@ class AttackTests(unittest.TestCase):
             b[y:y2,x:x2,:3]=v.templates[name][:,:,None]
         frame=SimpleNamespace(width=860,height=732,stride=3440,pixels=b.tobytes())
         self.assertEqual(v.read(frame),"STAR_BONUS_CLAIM")
+
+    def test_chest_can_interrupt_opening_battle_menu_without_spending_a_start(self):
+        self.a.reward_currency=True
+        self.on("HOME")
+        self.on("CHEST_WAIT_SKIP",advance=6)
+        self.assertIsNone(self.a.pending)
+        self.assertEqual(self.a.started,0)
+        self.on("CHEST_OPENING")
+        self.input.click.assert_called_with(804,560,cancelled=unittest.mock.ANY)
 
     def test_clear_chest_before_opening_battle(self):
         self.a.reward_currency=True
@@ -190,6 +277,28 @@ class AttackTests(unittest.TestCase):
         put("chest_title")
         self.assertEqual(read(),"CHEST_SKIP_CONFIRM")
 
+    def test_battle_variant_requires_timer_and_damage_anchors(self):
+        v=Screen()
+        b=np.zeros((732,860,4),np.uint8)
+        for name,expected in (("battle_timer_compact","UNKNOWN"),("battle_damage","IN_BATTLE")):
+            x,y,x2,y2=MARKS[name]
+            b[y:y2,x:x2,:3]=v.templates[name][:,:,None]
+            frame=SimpleNamespace(width=860,height=732,stride=3440,pixels=b.tobytes())
+            self.assertEqual(v.read(frame),expected)
+
+    def test_troop_ocr_distinguishes_zero_from_unreadable(self):
+        v=Screen()
+        v.ocr_text=Mock(return_value="")
+        v.remaining=Mock(return_value=False)
+        self.assertIsNone(v.troop_count(0))
+        v.ocr_text.return_value="0"
+        self.assertEqual(v.troop_count(0),0)
+        v.remaining.return_value=True
+        v.ocr_text.side_effect=["7","1",""]
+        self.assertIsNone(v.troop_count(0))
+        v.ocr_text.side_effect=["72","72"]
+        self.assertEqual(v.troop_count(0),72)
+
     def test_recognizes_two_home_anchors_but_not_one(self):
         v=Screen()
         b=np.zeros((732,860,4), np.uint8)
@@ -217,11 +326,56 @@ class AttackTests(unittest.TestCase):
             return x+w//2,y+h//2
         wood=put("currency",120,465)
         troop=put("battle_reward_troop_frost_yeti",570,443)
-        self.assertEqual(v.reward_target(),(wood[0],wood[1]-55))
+        self.assertEqual(v.reward_target(),((wood[0],wood[1]-55),None))
         put("full",130,265)
-        self.assertEqual(v.reward_target(),(troop[0],troop[1]-78))
+        self.assertEqual(v.reward_target(),((troop[0],troop[1]-100),"event_yeti"))
         v.gray[430:520,550:775]=0
         self.assertIsNone(v.reward_target())
+
+    def test_reward_skips_troop_without_a_deployment_portrait(self):
+        v=Screen()
+        v.gray=np.zeros((732,860),np.uint8)
+        for name,x,y in (("currency_compact",146,445),("full",122,272),
+                         ("battle_reward_troop_ramrider",580,435)):
+            t=v.templates[name];h,w=t.shape
+            v.gray[y:y+h,x:x+w]=t
+        self.assertEqual(v.reward_target()[1],"event_ramrider")
+        del v.catalog["troops","event_ramrider"]
+        self.assertIsNone(v.reward_target())
+
+    def test_full_compact_event_currency_falls_back_to_cookie(self):
+        v=Screen()
+        v.gray=np.zeros((732,860),np.uint8)
+        for name,x,y in (("currency_compact",146,445),("full",122,272),("battle_reward_troop_cookie",593,433)):
+            t=v.templates[name]; h,w=t.shape
+            v.gray[y:y+h,x:x+w]=t
+        self.assertEqual(v.reward_target(),((662,348),"event_cookie"))
+
+    def test_clouded_scout_does_not_lock_in_partial_deck(self):
+        self.a.active=True
+        self.v.drop_points.return_value=[(160,220)]
+        partial=[(0,"troops","dragon")]
+        complete=partial+[(3,"heroes","warden_live")]
+        self.v.deck.side_effect=[partial,complete,complete]
+        self.v.troop_count.return_value=2
+        self.v.known.return_value=True
+        self.v.selected.return_value=False
+        self.on("OPPONENT_FOUND")
+        self.v.deck.assert_not_called()
+        self.on("OPPONENT_FOUND");self.on("OPPONENT_FOUND")
+        self.assertIsNone(self.a.deck)
+        self.input.click.assert_not_called()
+        self.on("OPPONENT_FOUND")
+        self.assertEqual(self.a.deck,complete)
+        self.input.click.assert_called_once_with(64,690,cancelled=unittest.mock.ANY)
+
+    def test_warden_selection_uses_upper_portrait_not_stance_picker(self):
+        self.a.active=True;self.a.points=[(160,220)]
+        self.a.deck=[(3,"heroes","warden_live")]
+        self.v.known.return_value=True
+        self.v.selected.return_value=False
+        self.on("IN_BATTLE")
+        self.input.click.assert_called_once_with(278,666,cancelled=unittest.mock.ANY)
 
     def test_no_collector_skips_only_from_fresh_scout_and_counts_budget(self):
         self.a.limit=2

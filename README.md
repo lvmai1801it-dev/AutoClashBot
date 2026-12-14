@@ -107,3 +107,28 @@ run.bat --attack --model "F:\ForkCOC\Clashofclans-REKTBOT\runtime\models\deploy_
 - Chỉ tính trận hoàn tất sau khi thấy kết quả và về HOME.
   Xem [báo cáo M5](docs/M5_Continuous_Attack_Report.md) để phân biệt kết quả
   thật với giới hạn chưa kiểm chứng.
+
+### OCR_Clash_Bot (860×732)
+
+Dùng lại bộ OCR AutoIt/MyBot được port sang Python trong REKTBOT.
+Toàn bộ 122 profile gốc nằm ở `assets/OcrSamples`; profile `coc-autoclash-empty`
+được bổ sung riêng cho ô quân x0 màu tối. Không cần DLL OCR hay Tesseract.
+
+- `Screen.troop_count(slot)`: đọc số của ô quân; không khớp thì trả `None`,
+  không coi là x0. Sau mỗi lần thả, xác nhận số giảm đúng một trên frame mới.
+- `Screen.resources(enemy=False)`: Vàng, Elixir, Dầu đen, Gems của làng;
+  `enemy=True` đọc loot do thám (không gồm Gems). Giá trị không đọc được là `None`.
+- `Screen.ocr_text(box, profile)` đọc vùng tùy chọn; `Screen.ocr_region(name)`
+  dùng các vùng đã có trong REKTBOT. Các màn khác chưa được xác minh ở đây.
+
+### Sức chứa và ngưỡng loot
+
+- `run.bat --storage` rồi **S**: đọc HUD, mở từng bảng **Max** của Vàng,
+  Elixir, Dầu đen, rồi tự đóng bảng. Dòng **Builder/Lab/Pet** dùng `None`
+  nếu mục chưa xác minh trên màn làng.
+- `--attack` mặc định đòi **ít nhất 50.000 Vàng và 50.000 Elixir**,
+  không kiểm ngưỡng Dầu đen. Tùy chỉnh bằng `--min-gold`, `--min-elixir`,
+  `--min-dark` (0 = bỏ qua chỉ tiêu đó). Hai khung hình OCR phải khớp;
+  không đạt hoặc không đọc được thì không thả quân.
+- Một lần **Next** vẫn tính vào giới hạn tìm đối thủ `--max-battles`.
+  Mức Max của kho là số đọc trực tiếp từ bảng game, không mặc định theo tài khoản khác.

@@ -5,6 +5,9 @@ from tempfile import gettempdir
 import cv2
 import numpy as np
 
+from vision.OCR_Clash_Bot import AutoItOcr, default_samples_dir
+from vision.ocr_regions import read_builders, read_lab_builder, read_region
+
 log = logging.getLogger("coc.SCREEN")
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "templates"
 # Mỗi template là một crop UI, không chứa tên, số tài nguyên hay ảnh làng.
@@ -15,6 +18,7 @@ MARKS = {
     "search": (258, 379, 602, 405), "loading": (377, 636, 457, 654),
     "next": (706, 548, 846, 589), "scout": (372, 9, 487, 28),
     "battle": (380, 9, 486, 28),
+    "battle_timer_compact": (385, 10, 475, 27), "battle_damage": (720, 565, 846, 590),
     "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
     "star_bonus_title": (239, 174, 625, 208), "star_bonus_claim": (352, 512, 508, 568),
     "chest_taps": (377, 511, 494, 544), "chest_skip": (783, 550, 824, 570),
@@ -49,6 +53,7 @@ class Screen:
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = 2
             self.zone = ort.InferenceSession(str(zone), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.ocr = AutoItOcr(default_samples_dir())
         self.gray = self.bgr = None
         self.return_button = (430, 592)
         self.popup = None
@@ -82,7 +87,10 @@ class Screen:
             return "SEARCHING"
         if self.hit("scout") and self.hit("next"):
             return "OPPONENT_FOUND"
-        if self.hit("battle"):
+        if self.hit("battle") or (
+            self.hit("battle_timer_compact", threshold=.93)
+            and self.hit("battle_damage", threshold=.92)
+        ):
             return "IN_BATTLE"
         # Star Bonus leaves both HOME anchors visible under its overlay.
         if self.hit("star_bonus_title", threshold=.92) and self.hit("star_bonus_claim", threshold=.92):
@@ -184,11 +192,12 @@ class Screen:
         slots=((95,291),(325,540),(550,775))
         full_currency=False
         for left,right in slots:
-            currency=self.locate("currency",(left,412,right,515),.86)
+            box=(left,412,right,515)
+            currency=self.locate("currency",box,.86) or self.locate("currency_compact",box,.89)
             if currency is None:
                 continue
             if self.locate("full",(left,228,right,321),.86) is None:
-                return currency[0],currency[1]-55
+                return (currency[0],currency[1]-55), None
             full_currency=True
         if not full_currency:
             return None
@@ -197,9 +206,24 @@ class Screen:
                 continue
             for name in sorted(self.templates):
                 if name.startswith("battle_reward_troop_"):
-                    if hit:=self.locate(name,(left,402,right,530),.87):
-                        return hit[0],hit[1]-78
+                    troop = name.removeprefix("battle_reward_troop_")
+                    troop = "event_yeti" if troop == "frost_yeti" else "event_" + troop
+                    if ("troops", troop) in self.catalog and (hit := self.locate(name,(left,402,right,530),.87)):
+                        return (hit[0],hit[1]-100), troop
         return None
+
+    def event_slots(self, name):
+        art = self.catalog.get(("troops", name))
+        if art is None:
+            return ()
+        matches = []
+        for i in range(len(CARD_X)):
+            if self.remaining(i) and (score := self._portrait(i,art)) >= .83 and all(
+                self._portrait(i,other) <= score-.025
+                for key,other in self.catalog.items() if key != ("troops",name)
+            ):
+                matches.append(i)
+        return tuple(matches)
 
     def selected(self, i):
         x = CARD_X[i]
@@ -208,9 +232,55 @@ class Screen:
         side = self.bgr[667:710,x-38:x-28].min(axis=2)
         return (top > 215).mean(axis=1).max() > .85 and (side > 215).mean(axis=0).max() > .80
 
-    def troop_count_mark(self,i):
-        x=CARD_X[i]
-        return (self.gray[637:658,x+2:x+35]>198).copy()
+    def ocr_text(self, box, profile):
+        x1,y1,x2,y2 = box
+        if self.bgr is None or not (0 <= x1 < x2 <= 860 and 0 <= y1 < y2 <= 732):
+            return ""
+        return self.ocr.read(self.bgr[y1:y2,x1:x2], profile, remove_space=True)
+
+    def ocr_region(self, name):
+        return read_region(self.ocr, self.bgr, name)
+
+    def builder_status(self):
+        return {"builder": read_builders(self.ocr,self.bgr),
+                "lab": read_lab_builder(self.ocr,self.bgr,raw_count=True),
+                "pet": None}  # No verified Pet House counter on the current HOME HUD.
+
+    def storage_capacity(self, name):
+        y, left, right = {"gold": (29, 580, 810), "elixir": (66, 580, 810),
+                          "dark": (103, 614, 843)}[name]
+        if not self.hit("storage_max", (left,y+18,left+43,y+37),.92):
+            return None
+        value = self.ocr_text((685,y+15,right,y+36),"coc-ms")
+        return int(value) if value.isascii() and value.isdigit() and int(value)>0 else None
+
+    def resources(self, enemy=False):
+        if self.bgr is None:
+            return {}
+        if enemy:
+            rows = (("gold",63,"coc-v-g"),("elixir",93,"coc-v-e"),("dark",123,"coc-v-de"))
+            raw = {name:self.ocr.read_loot(self.bgr[y:y+26,46:153], model)
+                   for name,y,model in rows}
+        else:
+            rows = (("gold",17,687),("elixir",54,687),("dark",91,695),("gems",128,758))
+            raw = {name:self.ocr_text((x,y,816,y+25),"coc-ms") for name,y,x in rows}
+        return {name:(int(value) if value.isascii() and value.isdigit() else None)
+                for name,value in raw.items()}
+
+    def troop_count(self, i):
+        x = CARD_X[i]
+        roi = (max(0,x-7),633,min(860,x+35),655)
+        if not self.remaining(i):
+            zero = self.ocr_text(roi,"coc-autoclash-empty")
+            return 0 if zero == "0" else None
+        a = self.ocr_text(roi,"coc-t-b")
+        b = self.ocr_text(roi,"coc-t-s")
+        if a != b:
+            c = self.ocr_text(roi,"coc-troopcount").replace("-","")
+            a = c if c in (a,b) else ""
+        if a.isascii() and a.isdigit() and 1 <= int(a) <= 999:
+            return int(a)
+        return None
 
     def remaining(self,i):
         x=CARD_X[i]
