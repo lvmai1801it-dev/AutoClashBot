@@ -100,7 +100,8 @@ run.bat --attack --model "F:\ForkCOC\Clashofclans-REKTBOT\runtime\models\deploy_
   dừng an toàn. Hiện chạy không lọc tài nguyên, không cần OCR.
 - Popup ưu tiên vật phẩm sự kiện, thẻ báo đầy thì chọn thẻ lính đã nhận diện.
   Không xác định được thẻ thì không bấm. Dùng `--manual-rewards` để tự chọn.
-- Khi clear màn hình chính, bot nhận diện màn mở rương, bấm **Skip** rồi xác nhận
+- Khi clear màn hình chính, bot bấm **Claim** nếu nhận diện được **Star Bonus Received!**.
+  Nếu rương hiện **Tap!**, bot chờ nút **Skip** xuất hiện, rồi bấm **Skip** và xác nhận
   **Yes** trên hộp thoại vẫn nhận thưởng. Bot xác minh về làng trước khi mở trận
   tiếp theo. Ở chế độ `--manual-rewards`, bot để người chơi xử lý màn rương.
 - Chỉ tính trận hoàn tất sau khi thấy kết quả và về HOME.

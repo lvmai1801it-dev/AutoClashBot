@@ -10,7 +10,9 @@ from system.clock import now
 from vision.screen import CARD_X
 
 log = logging.getLogger("coc.ATTACK")
+CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
 CHEST_ACTIONS = {
+    "STAR_BONUS_CLAIM": ((430, 540), "Nhận quà Star Bonus", (CHEST_WAIT_SKIP, "CHEST_OPENING", "CHEST_SKIP_CONFIRM")),
     "CHEST_OPENING": ((804, 560), "Bỏ qua hiệu ứng mở rương", ("CHEST_SKIP_CONFIRM", "HOME")),
     "CHEST_SKIP_CONFIRM": ((534, 443), "Xác nhận nhận quà rương", ("HOME",)),
 }
@@ -123,10 +125,16 @@ class Attack:
             else:
                 # Trận kết thúc là tín hiệu UI mới có thể đến ngay giữa lúc xác minh quân.
                 self.pending = None
+        if state == CHEST_WAIT_SKIP and (not self.active or self.results):
+            if self.reward_currency and tick-self.since > 75:
+                self.vision.save_reward_stall()
+                raise RuntimeError("Nút Skip của rương chưa xuất hiện; không bấm khi chưa xác minh.")
+            return False
         if state in CHEST_ACTIONS and (not self.active or self.results):
             if self.reward_currency:
                 xy, name, next_states = CHEST_ACTIONS[state]
-                self._send(frame, cancelled, xy, name, lambda s: s in next_states, 12)
+                self._send(frame, cancelled, xy, name, lambda s: s in next_states,
+                           30 if state == "STAR_BONUS_CLAIM" else 12)
             return False
         if state == "HOME":
             if self.active:
@@ -156,7 +164,7 @@ class Attack:
             self._deploy(state,frame,cancelled)
         elif state == "BATTLE_RESULT" and self.active:
             self.results = True
-            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s in CHEST_ACTIONS,18)
+            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in CHEST_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
             if tick-self.since > {"SEARCHING":60,"LOADING":20,"UNKNOWN":8}[state]:
                 raise RuntimeError(f"{state} quá thời hạn; không bấm khi chưa xác minh màn hình.")

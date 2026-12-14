@@ -99,6 +99,26 @@ class AttackTests(unittest.TestCase):
         self.on("IN_BATTLE");self.on("IN_BATTLE")
         self.assertIsNone(self.a.reward_wait)
 
+    def test_clear_star_bonus_before_opening_battle(self):
+        self.a.reward_currency=True
+        self.on("STAR_BONUS_CLAIM")
+        self.on("STAR_BONUS_CLAIM")
+        self.on("HOME")  # Briefly visible while the chest scene loads.
+        self.input.click.assert_called_once_with(430,540,cancelled=unittest.mock.ANY)
+        self.on("CHEST_WAIT_SKIP");self.on("CHEST_WAIT_SKIP",advance=40)
+        self.input.click.assert_called_once()
+        self.on("CHEST_OPENING");self.on("CHEST_OPENING")
+        self.input.click.assert_called_with(804,560,cancelled=unittest.mock.ANY)
+
+    def test_star_bonus_overlay_takes_priority_over_home(self):
+        v=Screen()
+        b=np.zeros((732,860,4),np.uint8)
+        for name in ("home","build","star_bonus_title","star_bonus_claim"):
+            x,y,x2,y2=MARKS[name]
+            b[y:y2,x:x2,:3]=v.templates[name][:,:,None]
+        frame=SimpleNamespace(width=860,height=732,stride=3440,pixels=b.tobytes())
+        self.assertEqual(v.read(frame),"STAR_BONUS_CLAIM")
+
     def test_clear_chest_before_opening_battle(self):
         self.a.reward_currency=True
         self.on("CHEST_OPENING")
@@ -126,6 +146,14 @@ class AttackTests(unittest.TestCase):
         self.assertTrue(self.on("HOME"))
         self.assertEqual((self.a.started,self.a.completed), (1,1))
         self.assertEqual(self.input.click.call_count,6)
+
+    def test_wait_for_skip_times_out_without_clicking(self):
+        self.a.reward_currency=True
+        self.on("CHEST_WAIT_SKIP")
+        with self.assertRaises(RuntimeError):
+            self.on("CHEST_WAIT_SKIP",advance=76)
+        self.input.click.assert_not_called()
+        self.v.save_reward_stall.assert_called_once_with()
 
     def test_chest_timeout_saves_frame_and_does_not_repeat(self):
         self.a.reward_currency=True

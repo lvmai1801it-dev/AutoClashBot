@@ -16,7 +16,9 @@ MARKS = {
     "next": (706, 548, 846, 589), "scout": (372, 9, 487, 28),
     "battle": (380, 9, 486, 28),
     "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
+    "star_bonus_title": (239, 174, 625, 208), "star_bonus_claim": (352, 512, 508, 568),
     "chest_taps": (377, 511, 494, 544), "chest_skip": (783, 550, 824, 570),
+    "chest_tap": (387, 210, 442, 235),
     "chest_title": (282, 245, 578, 284), "chest_yes": (505, 425, 562, 459),
 }
 POPUPS = ("reward", "reward_end", "connection", "inactivity")
@@ -68,6 +70,8 @@ class Screen:
         if (self.gray[550:570,783:824].max() > 220 and self.hit("chest_skip", threshold=.92)
             and self.hit("chest_taps", threshold=.92)):
             return "CHEST_OPENING"
+        if self.hit("chest_tap", threshold=.93) and self.hit("chest_taps", threshold=.92):
+            return "CHEST_WAIT_SKIP"
         if self.hit("result") and self.hit("return"):
             return "BATTLE_RESULT"
         if self.hit("army") and self.hit("confirm"):
@@ -80,6 +84,9 @@ class Screen:
             return "OPPONENT_FOUND"
         if self.hit("battle"):
             return "IN_BATTLE"
+        # Star Bonus leaves both HOME anchors visible under its overlay.
+        if self.hit("star_bonus_title", threshold=.92) and self.hit("star_bonus_claim", threshold=.92):
+            return "STAR_BONUS_CLAIM"
         if self.hit("home") and self.hit("build"):
             return "HOME"
         if self.hit("loading"):
