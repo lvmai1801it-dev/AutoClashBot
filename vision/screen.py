@@ -37,7 +37,7 @@ class Screen:
                 raise RuntimeError(f"Template không hợp lệ: {path.name}")
             return t
         self.templates = {p.stem:load(p) for cat in ("ui","popups") for p in (ASSETS/cat).glob("*.png")}
-        self.catalog = {(cat,p.stem):load(p) for cat in ("troops","heroes") for p in (ASSETS/cat).glob("*.png")}
+        self.catalog = {(cat,p.stem):load(p) for cat in ("troops","heroes","spells") for p in (ASSETS/cat).glob("*.png")}
         # Tiền xử lý các kích thước mẫu kho một lần. Chỉ khớp trong vùng bản đồ của frame hiện tại.
         self.resource_patterns = {"collectors": [], "storages": []}
         for folder, patterns in self.resource_patterns.items():
@@ -47,6 +47,7 @@ class Screen:
                     z=cv2.resize(patch,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
                     mask=cv2.erode((z[:,:,3]>200).astype(np.uint8),np.ones((3,3),np.uint8))
                     if mask.sum()>=40:patterns.append((p.stem,z[:,:,:3].copy(),mask))
+        self.spell_points = []
         self.zone = None
         if zone is not None:
             import onnxruntime as ort
@@ -67,6 +68,8 @@ class Screen:
         self.gray = cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY)
         self.popup,self.popup_anchor = next(((name,pt) for name in POPUPS
             if (pt:=self.locate(name,(215,78,650,490))) is not None), (None,None))
+        if not self.popup and (anchor := self.locate("inactivity_android", (166, 287, 380, 345), .94)):
+            self.popup, self.popup_anchor = "inactivity", anchor
         if self.popup:
             return "POPUP"
         # The Skip label can still be visible behind its confirmation dialog.
@@ -77,7 +80,9 @@ class Screen:
             return "CHEST_OPENING"
         if self.hit("chest_tap", threshold=.93) and self.hit("chest_taps", threshold=.92):
             return "CHEST_WAIT_SKIP"
-        if self.hit("result") and self.hit("return"):
+        return_home = self.locate("return",(356,560,504,621),.94)
+        if return_home and (self.hit("result") or self.locate("r5_victory",(357,208,508,255),.88)):
+            self.return_button = return_home
             return "BATTLE_RESULT"
         if self.hit("army") and self.hit("confirm"):
             return "ARMY_CONFIRM"
@@ -85,7 +90,10 @@ class Screen:
             return "ATTACK_MENU"
         if self.hit("search"):
             return "SEARCHING"
-        if self.hit("scout") and self.hit("next"):
+        if ((self.hit("scout") and self.hit("next"))
+                or (self.locate("r4_next",(756,548,836,581),.92)
+                    and (self.locate("r412_end",(18,578,119,613),.94)
+                         or self.locate("r4_scout",(369,6,490,31),.92)))):
             return "OPPONENT_FOUND"
         if self.hit("battle") or (
             self.hit("battle_timer_compact", threshold=.93)
@@ -144,7 +152,7 @@ class Screen:
 
     def _portrait(self, i, art):
         x=CARD_X[i]
-        r=self.gray[643:716,x-32:x+32]
+        r=self.gray[643:716,x-36:x+36]
         h,w=art.shape
         if h>r.shape[0] or w>r.shape[1]:
             return -1.
@@ -172,7 +180,7 @@ class Screen:
             count+=role=="troops"
         if not count:
             raise RuntimeError("Chưa nhận ra quân trong thanh triển khai.")
-        return sorted(cards,key=lambda c:c[1]=="heroes")
+        return sorted(cards,key=lambda c:("troops","heroes","spells").index(c[1]))
 
     def known(self,i,role,name):
         return self._portrait(i,self.catalog[(role,name)])>=.72
@@ -229,7 +237,7 @@ class Screen:
         x = CARD_X[i]
         # Khi chọn, viền trắng liên tục xuất hiện ở cạnh trên và cạnh dọc.
         top = self.bgr[632:641,x-18:x+18].min(axis=2)
-        side = self.bgr[667:710,x-38:x-28].min(axis=2)
+        side = self.bgr[668:708,x-48:x-22].min(axis=2)
         return (top > 215).mean(axis=1).max() > .85 and (side > 215).mean(axis=0).max() > .80
 
     def ocr_text(self, box, profile):
@@ -269,10 +277,20 @@ class Screen:
 
     def troop_count(self, i):
         x = CARD_X[i]
-        roi = (max(0,x-7),633,min(860,x+35),655)
+        right = min(860,x+35)
+        if self.selected(i):
+            # The white selected edge can be misread as an extra "1".
+            edge = self.bgr[668:708,x+15:min(860,x+46)].min(axis=2)
+            white = np.flatnonzero((edge > 215).mean(axis=0) >= .85)
+            if white.size:
+                right = min(right, x+15+int(white[0]))
+        roi = (max(0,x-7),632,right,655)
         if not self.remaining(i):
             zero = self.ocr_text(roi,"coc-autoclash-empty")
-            return 0 if zero == "0" else None
+            if zero == "0" or (self.gray is not None and self.locate(
+                    "troop_xzero_gray",(x-9,632,min(860,x+35),657),.95)):
+                return 0
+            return None
         a = self.ocr_text(roi,"coc-t-b")
         b = self.ocr_text(roi,"coc-t-s")
         if a != b:
@@ -309,7 +327,22 @@ class Screen:
         # Một match cô lập không đủ tin cậy để đổi hướng toàn bộ quân.
         return [a for a in kept if any(25**2<(a[1]-b[1])**2+(a[2]-b[2])**2<180**2 for b in kept)]
 
+    @staticmethod
+    def inner_points(cls, points, cx, cy):
+        safe = cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8))
+        out = []
+        for x,y in points:
+            # Follow each troop lane into the base, without using the UI or the edge.
+            for t in (.34,.42,.50,.58,.66):
+                a,b = round(x+(cx-x)*t),round(y+(cy-y)*t)
+                if 86 <= a < 811 and 160 <= b < 535 and safe[b,a]:
+                    if all((a-u)**2+(b-v)**2 >= 22**2 for u,v in out):
+                        out.append((a,b))
+                        break
+        return out
+
     def drop_points(self):
+        self.spell_points = []
         if self.zone is None:
             raise RuntimeError("Thiếu deploy_zone.onnx; không suy đoán tọa độ thả quân.")
         image = self.bgr[:,:,::-1].astype(np.float32) / 255
@@ -358,6 +391,7 @@ class Screen:
         nearby=[p for p in pts if (p[0]-best[0])**2+(p[1]-best[1])**2<135**2]
         if len(nearby)<3:
             return []
+        self.spell_points = self.inner_points(cls, nearby, cx, cy)
         log.info("Cụm khai thác: %s | %d điểm ONNX cùng phía, điểm đầu %s",
                  [(name,x,y,round(c,3)) for c,x,y,name in stores],len(nearby),best)
         return nearby

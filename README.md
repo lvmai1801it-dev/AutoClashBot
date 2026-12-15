@@ -81,6 +81,7 @@ Từ thư mục dự án trên Windows:
 run.bat
 .venv\Scripts\python.exe -m pip install -r requirements-m5.txt
 run.bat --observe
+set AUTOCLASH_MEMU_INDEX=2
 run.bat --attack --model "F:\ForkCOC\Clashofclans-REKTBOT\runtime\models\deploy_zone.onnx" --max-battles 2
 ```
 
@@ -91,6 +92,8 @@ run.bat --attack --model "F:\ForkCOC\Clashofclans-REKTBOT\runtime\models\deploy_
 - Dùng MEmu 860×732, giao diện tiếng Anh, làng chính. Không bật Ranked,
   đổi tài khoản, dùng Gems, chỉnh game hay tự đầu hàng. Battle thường có thể
   trừ phí tìm trận bằng Gold và thay đổi trạng thái tài khoản.
+- `--attack` / `--storage`: đặt `AUTOCLASH_MEMU_INDEX` theo `memuc listvms` (2 chỉ là ví dụ).
+  Các chế độ này bấm qua MEMUC guest input, không gửi sự kiện chuột Windows.
 - Model CPU `deploy_zone.onnx` phải là model 3 lớp đã thử (vùng thả, vùng cấm, UI).
   Không tải hoặc nhúng model vào repo. Điểm thả chỉ lấy từ vùng hợp lệ gần cụm Mỏ Vàng, Máy Thu Elixir hoặc Máy Khoan Dầu Đen nhận diện được;
   thiếu cụm đáng tin thì chỉ bấm Next khi nút đã được xác minh ở màn trinh sát.

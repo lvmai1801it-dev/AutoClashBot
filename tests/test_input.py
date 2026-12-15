@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from core.lifecycle import Lifecycle, Status
 from core.loop import run_loop
-from device.input import DOWN, MOVE, UP, InputController
+from device.input import DOWN, MOVE, UP, GuestInput, InputController
 from device.window import Window
 from main import input_for
 
@@ -22,7 +22,10 @@ class InputTests(unittest.TestCase):
         self.device = Mock(window=self.window, instance=self.instance)
         self.device.check.return_value = self.window
         for patcher in (
-            patch.object(ct, "WinDLL", return_value=SimpleNamespace(SendMessageTimeoutW=self.send), create=True),
+            patch.object(ct, "WinDLL", return_value=SimpleNamespace(
+                SendMessageTimeoutW=self.send, GetWindowThreadProcessId=Mock(return_value=1),
+                GetGUIThreadInfo=Mock(return_value=1),
+            ), create=True),
             patch.object(ct, "get_last_error", side_effect=lambda: self.err, create=True),
             patch.object(ct, "set_last_error", create=True),
             patch.object(ct, "WinError", side_effect=lambda code: OSError(code, "Win32"), create=True),
@@ -160,6 +163,7 @@ class InputTests(unittest.TestCase):
 
     def test_core_input_setup_does_not_dispatch_and_requires_ready_device(self):
         controller = input_for(self.device, self.app)
+        self.assertIsInstance(controller, GuestInput)
         self.device.check.assert_not_called()
         self.send.assert_not_called()
         self.app.status = Status.RUNNING
@@ -280,3 +284,51 @@ class InputTests(unittest.TestCase):
                      read_key,500,cooperative=True,clock=lambda:self.clock,wait=self.sleep)
         self.assertEqual([row[1] for row in self.messages()],[DOWN,UP])
         self.assertEqual(self.app.session.errors,1)
+
+
+class GuestInputTests(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        render = SimpleNamespace(render=20, render_size=(860, 732), render_title="RenderWindowWindow")
+        self.device = Mock(index=2, instance=SimpleNamespace(index=2, pid=12),
+                           window=render, memuc=Path("memuc.exe"))
+        self.device.check.return_value = render
+        with patch.object(ct, "WinDLL", return_value=SimpleNamespace(
+            GetWindowThreadProcessId=Mock(return_value=4), GetGUIThreadInfo=Mock(return_value=1),
+        ), create=True):
+            self.controller = GuestInput(self.device, lambda: True)
+        patcher = patch("device.input.subprocess.Popen")
+        self.spawn = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch("device.input.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.child = self.spawn.return_value.__enter__.return_value
+
+    def test_pinned_guest_tap(self):
+        self.child.poll.return_value = 0
+        self.assertTrue(self.controller.click(10, 20))
+        self.assertEqual(self.spawn.call_args.args[0],
+                         ["memuc.exe", "execcmd", "-i", "2", "input tap 10 20"])
+        self.assertEqual(self.spawn.call_args.kwargs["creationflags"], 0x08000000)
+
+    def test_not_sent_on_inferred_index_or_active_capture(self):
+        self.device.index = None
+        with self.assertRaises(RuntimeError):
+            self.controller.click(10, 20)
+        self.device.index = 2
+        def captured(tid, info):
+            info._obj.capture = 5
+            return 1
+        self.controller._info.side_effect = captured
+        with self.assertRaisesRegex(RuntimeError, "capture observed"):
+            self.controller.click(10, 20)
+        self.spawn.assert_not_called()
+
+    def test_cancel_kills_child_without_retry(self):
+        self.child.poll.return_value = None
+        cancelled = Mock(side_effect=[False, False, True])
+        with self.assertRaises(InterruptedError):
+            self.controller.click(10, 20, cancelled=cancelled)
+        self.child.kill.assert_called_once()
+        self.spawn.assert_called_once()

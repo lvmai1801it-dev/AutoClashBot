@@ -188,7 +188,7 @@ class Attack:
             self.loot_probe = self.loot_since = None
             self.active = True
             self._send(frame,cancelled,(725,535),f"Xác nhận tìm trận số {self.started}",
-                       lambda s:s in ("SEARCHING","OPPONENT_FOUND","IN_BATTLE"),15)
+                       lambda s:s in ("SEARCHING","OPPONENT_FOUND","IN_BATTLE"),60)
         elif state in ("OPPONENT_FOUND","IN_BATTLE") and self.active:
             if self.engaged_at is None:
                 self.engaged_at = tick
@@ -279,11 +279,13 @@ class Attack:
                 self.deck_probe = deck
                 return
             self.deck, self.deck_probe = deck, None
+            if any(role == "spells" for _,role,_ in self.deck) and not self.vision.spell_points:
+                raise RuntimeError("No verified spell targets inside the base.")
             log.info("Thanh quân: %s", ", ".join(name for _,_,name in self.deck))
             log.info("OCR tài nguyên đối thủ: %s", self.vision.resources(enemy=True))
         i,role,name=self.deck[self.card]
-        troop=role=="troops"
-        if troop:
+        counted=role in ("troops","spells")
+        if counted:
             count = self.vision.troop_count(i)
             if count is None:
                 tick = self.clock()
@@ -305,16 +307,24 @@ class Attack:
                               lambda s:s in live and self.vision.selected(i),2.5)
         if self.drops >= 60:
             raise RuntimeError("Đã chạm giới hạn thao tác trong trận, không tiếp tục thả.")
-        pt = self.points[self.drops%len(self.points)]
-        old = count if troop else self.vision.hero_mark(i)
+        points = self.vision.spell_points if role == "spells" else self.points
+        if not points:
+            raise RuntimeError("No verified spell targets inside the base.")
+        pt = points[self.drops%len(points)]
+        old = count if counted else self.vision.hero_mark(i)
         def deployed(s):
             if s not in live:
                 return False
-            if troop:
-                return self.vision.troop_count(i) == old-1
+            if counted:
+                remaining = self.vision.troop_count(i)
+                if remaining == old-1:
+                    if role == "spells":
+                        log.info("Verified %s: x%d -> x%d", name, old, remaining)
+                    return True
+                return False
             return np.abs(self.vision.hero_mark(i).astype(np.int16)-old).mean() >= 13
         self.drops += 1
-        if not troop:
+        if not counted:
             self.card += 1
         log.info("Thả %s từ ô %d tại %s", name,i+1,pt)
         self._send(frame,cancelled,pt,"Thả quân",deployed,3)

@@ -87,6 +87,24 @@ class AttackTests(unittest.TestCase):
             self.on("OPPONENT_FOUND")
         self.assertEqual(self.input.click.call_count,3)
 
+    def test_spells_use_inner_points_and_verify_count_decrement(self):
+        self.enter()
+        self.a.points = [(200,250)]
+        self.a.deck = [(4,"spells","rage"), (5,"spells","freeze")]
+        self.v.spell_points = [(350,300)]
+        self.v.troop_count.return_value = 4
+        self.v.known.return_value = True
+        self.v.selected.return_value = True
+        self.on("IN_BATTLE")
+        self.input.click.assert_called_with(350,300,cancelled=unittest.mock.ANY)
+        self.assertEqual(self.a.card,0)
+        self.v.troop_count.return_value = 3
+        self.on("IN_BATTLE")
+        self.assertIsNone(self.a.pending)
+        self.v.troop_count.return_value = 0
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.card,1)
+
     def test_reward_click_once_does_not_reset_troops(self):
         self.enter()
         self.a.reward_currency=True
@@ -289,6 +307,7 @@ class AttackTests(unittest.TestCase):
     def test_troop_ocr_distinguishes_zero_from_unreadable(self):
         v=Screen()
         v.ocr_text=Mock(return_value="")
+        v.selected=Mock(return_value=False)
         v.remaining=Mock(return_value=False)
         self.assertIsNone(v.troop_count(0))
         v.ocr_text.return_value="0"
@@ -402,3 +421,89 @@ class AttackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"màn trinh sát"):
             self.on("IN_BATTLE")
         self.assertEqual(self.input.click.call_count,3)
+
+
+class InactivityScreenTests(unittest.TestCase):
+    def test_android_inactivity_blocks_home(self):
+        import cv2
+        from vision.screen import ASSETS
+        screen = Screen()
+        pixels = np.zeros((732, 860, 4), np.uint8)
+        for key, (x,y) in (("home", (21,695)), ("build", (759,695))):
+            crop = screen.templates[key]
+            h,w = crop.shape
+            pixels[y:y+h,x:x+w,:3] = crop[...,None]
+        frame = SimpleNamespace(width=860, height=732, stride=3440, pixels=pixels)
+        self.assertEqual(screen.read(frame), "HOME")
+        title = cv2.imread(str(ASSETS / "popups" / "inactivity_android.png"))
+        pixels[305:332,184:333,:3] = title
+        self.assertEqual(screen.read(frame), "POPUP")
+        self.assertEqual(screen.popup, "inactivity")
+
+class SpellGeometryTests(unittest.TestCase):
+    def test_spell_points_are_inside_and_clear_of_ui(self):
+        cls = np.zeros((732,860), np.uint8)
+        cls[200:460,280:590] = 1
+        cls[295:325,328:360] = 2
+        pts = Screen.inner_points(cls, [(200,250),(220,320),(200,400)], 435,330)
+        self.assertGreaterEqual(len(pts),2)
+        for x,y in pts:
+            self.assertTrue(np.all(cls[y-14:y+15,x-14:x+15] == 1))
+
+
+class SelectedDragonTests(unittest.TestCase):
+    def test_selected_border_is_not_counted_as_a_digit(self):
+        from pathlib import Path
+        import cv2
+        screen = Screen()
+        screen.bgr = np.zeros((732,860,3),np.uint8)
+        screen.bgr[625:732,92:172] = cv2.imread(str(
+            Path(__file__).with_name("fixtures") / "dragon_selected.png"))
+        self.assertTrue(screen.selected(1))
+        self.assertFalse(screen.selected(0))
+        self.assertEqual(screen.troop_count(1),1)
+        screen.gray = cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
+        self.assertTrue(screen.known(1,"troops","dragon"))
+
+class ScoutPriceTests(unittest.TestCase):
+    def test_next_with_price_and_end_button_without_timer(self):
+        screen = Screen()
+        b = np.zeros((732,860,4), np.uint8)
+        frame = SimpleNamespace(width=860,height=732,stride=3440,pixels=b)
+        for name,x,y,expected in (
+            ("r4_next",760,550,"UNKNOWN"),
+            ("r412_end",20,580,"OPPONENT_FOUND"),
+        ):
+            t = screen.templates[name]
+            h,w = t.shape
+            b[y:y+h,x:x+w,:3] = t[...,None]
+            self.assertEqual(screen.read(frame),expected)
+
+
+class EventZeroTests(unittest.TestCase):
+    def test_dimmed_event_yeti_keeps_verifiable_zero(self):
+        from pathlib import Path
+        import cv2
+        screen=Screen()
+        screen.bgr=np.zeros((732,860,3),np.uint8)
+        screen.bgr[627:729,:96]=cv2.imread(str(
+            Path(__file__).with_name("fixtures")/"event_yeti_zero.png"))
+        screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
+        self.assertFalse(screen.remaining(0))
+        self.assertEqual(screen.troop_count(0),0)
+        self.assertIsNone(screen.troop_count(1))
+
+
+class VictoryScreenTests(unittest.TestCase):
+    def test_victory_label_lower_on_three_star_result(self):
+        screen=Screen()
+        pixels=np.zeros((732,860,4),np.uint8)
+        frame=SimpleNamespace(width=860,height=732,stride=3440,pixels=pixels)
+        for name,x,y,state in (("return",365,566,"UNKNOWN"),
+                               ("r5_victory",368,222,"BATTLE_RESULT")):
+            t=screen.templates[name]
+            h,w=t.shape
+            pixels[y:y+h,x:x+w,:3]=t[...,None]
+            self.assertEqual(screen.read(frame),state)
+        self.assertEqual(screen.return_button,(365+screen.templates["return"].shape[1]//2,
+                                                566+screen.templates["return"].shape[0]//2))

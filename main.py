@@ -6,15 +6,14 @@ from pathlib import Path
 from core.lifecycle import Lifecycle, Status
 from core.loop import run_loop
 from device.capture import Capture, EmptyFrameError
-from device.input import InputController
+from device.input import GuestInput
 from device.memu import Device
 from system.config import Config
 from system.logger import configure
 
 MAX_EMPTY_FRAMES = 3
-def input_for(device: Device, lifecycle: Lifecycle) -> InputController:
-    """Chỉ phát thao tác khi Lifecycle RUNNING và Device còn hợp lệ."""
-    return InputController(device, lambda: lifecycle.status is Status.RUNNING)
+def input_for(device: Device, lifecycle: Lifecycle) -> GuestInput:
+    return GuestInput(device, lambda: lifecycle.status is Status.RUNNING)
 
 def main(argv=()) -> int:
     parser = argparse.ArgumentParser(description="AutoClashBot 860x732")
@@ -57,6 +56,8 @@ def main(argv=()) -> int:
     except ValueError as error:
         print(f"Cấu hình không hợp lệ: {error}", file=sys.stderr)
         return 2
+    if (args.attack or args.storage) and config.memu_index is None:
+        parser.error("--attack/--storage require AUTOCLASH_MEMU_INDEX")
     configure(config, Path(__file__).with_name("coc_core.log"))
     log = logging.getLogger("coc.CORE")
     log.info("S: Start | P: Pause | R: Resume | T: Stop | Q: Quit")

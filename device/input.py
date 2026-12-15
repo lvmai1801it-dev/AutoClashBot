@@ -1,6 +1,7 @@
 """Primitive Win32 cho Render HWND đã được Device xác minh, không gửi lại."""
 import ctypes as ct
 from ctypes import wintypes as w
+import subprocess
 from time import perf_counter
 
 from device.window import GAME_SIZE
@@ -110,3 +111,73 @@ class InputController:
 
     def swipe(self, x1, y1, x2, y2, duration_ms, *, cancelled=None):
         return self._gesture(_point(x1, y1), _point(x2, y2), duration_ms, cancelled)
+
+
+class _GuiThreadInfo(ct.Structure):
+    _fields_ = [("cbSize", w.DWORD), ("flags", w.DWORD)] + [
+        (name, w.HWND) for name in ("active", "focus", "capture", "menu", "move", "caret")
+    ] + [("caret_rect", w.RECT)]
+
+
+class GuestInput:
+    """Tap through MEmu guest input without sending Windows mouse messages."""
+
+    def __init__(self, device, is_running):
+        self._device, self._is_running = device, is_running
+        user32 = ct.WinDLL("user32", use_last_error=True)
+        self._thread = user32.GetWindowThreadProcessId
+        self._thread.argtypes = (w.HWND, ct.POINTER(w.DWORD))
+        self._thread.restype = w.DWORD
+        self._info = user32.GetGUIThreadInfo
+        self._info.argtypes = (w.DWORD, ct.POINTER(_GuiThreadInfo))
+        self._info.restype = w.BOOL
+
+    def _check_capture(self, hwnd):
+        tid = self._thread(hwnd, None)
+        info = _GuiThreadInfo(cbSize=ct.sizeof(_GuiThreadInfo))
+        if not tid or not self._info(tid, ct.byref(info)):
+            raise RuntimeError("Cannot verify MEmu mouse capture.")
+        if info.capture:
+            raise RuntimeError("Mouse capture observed; no tap retry.")
+
+    def click(self, x, y, *, cancelled=None):
+        x, y = _point(x, y)
+        device = self._device
+
+        def guard():
+            if not self._is_running() or (cancelled and (cancelled() or not self._is_running())):
+                raise InterruptedError("Tap cancelled; delivery may already have happened.")
+
+        guard()
+        if device.index is None or device.instance is None or device.window is None:
+            raise RuntimeError("Guest input requires explicit AUTOCLASH_MEMU_INDEX and a ready Device.")
+        instance, window = device.instance, device.window
+        current = device.check()
+        if (device.instance is not instance or current.render != window.render
+                or instance.index != device.index or instance.pid <= 0
+                or not current.render or current.render_size != GAME_SIZE
+                or current.render_title != "RenderWindowWindow"):
+            raise RuntimeError("Guest input requires the pinned 860x732 render.")
+        self._check_capture(current.render)
+        guard()
+        deadline = perf_counter() + 4
+        with subprocess.Popen(
+            [str(device.memuc), "execcmd", "-i", str(instance.index), f"input tap {x} {y}"],
+            cwd=device.memuc.parent, creationflags=subprocess.CREATE_NO_WINDOW,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ) as child:
+            try:
+                while True:
+                    self._check_capture(current.render)
+                    guard()
+                    status = child.poll()
+                    if status is not None:
+                        if status:
+                            raise RuntimeError(f"MEMUC tap exited {status}; no retry.")
+                        return True
+                    if perf_counter() >= deadline:
+                        raise TimeoutError("MEMUC tap timed out; delivery uncertain; no retry.")
+                    sleep(.02)
+            finally:
+                if child.poll() is None:
+                    child.kill()
