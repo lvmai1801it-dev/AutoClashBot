@@ -34,6 +34,7 @@ MARKS = {
     "next": (706, 548, 846, 589), "scout": (372, 9, 487, 28),
     "battle": (380, 9, 486, 28),
     "battle_timer_compact": (385, 10, 475, 27), "battle_damage": (720, 565, 846, 590),
+    "battle_surrender": (13, 537, 126, 580),
     "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
     "star_bonus_title": (239, 174, 625, 208), "star_bonus_claim": (352, 512, 508, 568),
     "chest_taps": (377, 511, 494, 544), "chest_skip": (783, 550, 824, 570),
@@ -117,7 +118,8 @@ class Screen:
                          or self.locate("r4_scout",(369,6,490,31),.92)))):
             return "OPPONENT_FOUND"
         if self.hit("battle") or (
-            self.hit("battle_timer_compact", threshold=.93)
+            (self.hit("battle_timer_compact", threshold=.93)
+             or self.hit("battle_surrender", threshold=.93))
             and self.hit("battle_damage", threshold=.92)
         ):
             return "IN_BATTLE"
@@ -130,8 +132,8 @@ class Screen:
             return "LOADING"
         return "UNKNOWN"
 
-    def save_reward_stall(self):
-        path = Path(gettempdir()) / f"AutoClashBot-reward-stall-{uuid4().hex[:12]}.png"
+    def save_reward_stall(self, reason="reward-stall"):
+        path = Path(gettempdir()) / f"AutoClashBot-{reason}-{uuid4().hex[:12]}.png"
         try:
             path.write_bytes(cv2.imencode(".png", self.bgr)[1].tobytes())
         except (OSError, cv2.error) as error:

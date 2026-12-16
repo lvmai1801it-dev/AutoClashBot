@@ -271,6 +271,34 @@ class AttackTests(unittest.TestCase):
         self.assertIsNone(self.a.pending)
         self.input.click.assert_called_once()
 
+    def test_unknown_after_delivered_drop_waits_for_fresh_verification(self):
+        self.a.active=True
+        self.a.points=[(160,220)]
+        self.a.deck=[(0,"troops","dragon")]
+        self.v.known.return_value=self.v.selected.return_value=True
+        self.v.troop_count.return_value=9
+        self.on("OPPONENT_FOUND")
+        pending=self.a.pending
+        self.on("UNKNOWN",advance=3.5)
+        self.assertIs(self.a.pending,pending)
+        self.v.troop_count.return_value=8
+        self.on("IN_BATTLE")
+        self.assertIsNone(self.a.pending)
+        self.assertEqual(self.a.verified_troops,1)
+        self.input.click.assert_called_once()
+
+    def test_persistent_unknown_after_drop_saves_frame_and_does_not_retry(self):
+        self.a.active=True
+        self.a.points=[(160,220)]
+        self.a.deck=[(0,"troops","dragon")]
+        self.v.known.return_value=self.v.selected.return_value=True
+        self.v.troop_count.return_value=9
+        self.on("OPPONENT_FOUND")
+        with self.assertRaisesRegex(RuntimeError,"Battle HUD still unknown"):
+            self.on("UNKNOWN",advance=9.1)
+        self.v.save_reward_stall.assert_called_once_with("unknown-battle")
+        self.input.click.assert_called_once()
+
     def test_verified_slot_stays_identified_when_selected_art_changes(self):
         self.a.active=True
         self.a.points=[(160,220)]

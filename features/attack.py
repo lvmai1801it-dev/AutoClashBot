@@ -174,6 +174,13 @@ class Attack:
                 self._skip_card(f"{p.name}: not verified; no retry")
                 if state != "BATTLE_RESULT":
                     return False
+            elif card_action and state == "UNKNOWN":
+                # A delivered tap can reveal the battle HUD before it is readable.
+                # Preserve the action and never tap again while this frame is unknown.
+                if tick-p.sent_at > p.timeout + 6:
+                    self.vision.save_reward_stall("unknown-battle")
+                    raise RuntimeError("Battle HUD still unknown after deployment; no input retry.")
+                return False
             elif tick-p.sent_at > p.timeout:
                 if any(p.name == action[1] for action in CHEST_ACTIONS.values()):
                     self.vision.save_reward_stall()
