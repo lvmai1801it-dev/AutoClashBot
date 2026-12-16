@@ -15,6 +15,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets" / "templates"
 IMGXML_BAR = ASSETS.parent / "imgxml" / "Attack" / "Home Village" / "AttackBar"
 IMGXML_CARDS = (
     ("troops","dragon","Drag_100_92.png"),
+    ("troops","balloon","Ball_100_92.png"),
     ("heroes","barbarian_king","King_100_92.png"),
     ("heroes","minion_prince","Prince_100_92.png"),
     ("heroes","warden","Warden_100_92.png"),
