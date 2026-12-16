@@ -191,7 +191,7 @@ class AttackTests(unittest.TestCase):
         self.a.deck=[(0,"troops","dragon")]
         self.a.card=self.a.verified_troops=1
         self.v.popup="reward"
-        self.v.reward_progress.return_value=120
+        self.v.reward_progress.return_value=None
         self.v.reward_target.return_value=None
         self.input.click.reset_mock()
         self.on("POPUP")

@@ -118,7 +118,8 @@ class Attack:
             if not target:
                 self.reward_probe = None
                 elapsed = tick-self.since
-                if self.vision.popup == "reward" and self.vision.reward_progress() is not None:
+                # The recognized battle reward is timed; the bar can vanish before the overlay.
+                if self.vision.popup == "reward":
                     if elapsed > 8 and not self.reward_unverified:
                         self.vision.save_reward_stall()
                         self.reward_unverified = self.degraded = True
