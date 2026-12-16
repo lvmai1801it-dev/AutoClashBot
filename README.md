@@ -135,3 +135,20 @@ Toàn bộ 122 profile gốc nằm ở `assets/OcrSamples`; profile `coc-autocla
   không đạt hoặc không đọc được thì không thả quân.
 - Một lần **Next** vẫn tính vào giới hạn tìm đối thủ `--max-battles`.
   Mức Max của kho là số đọc trực tiếp từ bảng game, không mặc định theo tài khoản khác.
+
+
+### Optional MyBot AttackBar assets
+
+AutoClashBot ships its own tracked portrait fallbacks. To enable the extra
+ImgXML matches, use the decoded PNG files your local MyBot distribution
+permits you to use. Place them in
+`assets/imgxml/Attack/Home Village/AttackBar/` relative to the checkout:
+
+- `Drag_100_92.png` (Dragon)
+- `King_100_92.png` (Barbarian King)
+- `Prince_100_92.png` (Minion Prince)
+- `Warden_100_92.png` (Grand Warden)
+
+Packed ImgXML is not a drop-in PNG. Attack mode logs any missing PNG and
+continues using the project's tracked portrait; no external installation path
+is required at runtime. Do not redistribute the complete third-party pack.

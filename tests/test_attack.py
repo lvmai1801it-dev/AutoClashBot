@@ -46,6 +46,8 @@ class AttackTests(unittest.TestCase):
     def test_counts_only_after_home_and_starts_next_in_same_feature(self):
         self.enter()
         for _ in range(2):
+            self.a.deck=[(0,"troops","dragon")]
+            self.a.card=self.a.verified_troops=1
             self.on("BATTLE_RESULT")
             self.assertTrue(self.a.results)
             old=self.a.completed
@@ -216,6 +218,7 @@ class AttackTests(unittest.TestCase):
         self.enter()
         self.a.deck=[(0,"troops","dragon")]
         self.a.card=1
+        self.a.verified_troops=1
         self.v.popup="reward_end"
         self.v.reward_target.return_value=((665,346),"event_yeti")
         self.on("POPUP");self.on("POPUP",advance=1.7);self.on("POPUP")
@@ -345,6 +348,8 @@ class AttackTests(unittest.TestCase):
         self.a.limit=1
         self.a.reward_currency=True
         self.enter()
+        self.a.deck=[(0,"troops","dragon")]
+        self.a.card=self.a.verified_troops=1
         self.on("BATTLE_RESULT")
         self.on("CHEST_OPENING");self.on("CHEST_OPENING")
         self.on("CHEST_SKIP_CONFIRM");self.on("CHEST_SKIP_CONFIRM")
@@ -499,31 +504,44 @@ class AttackTests(unittest.TestCase):
         self.input.click.assert_called_once_with(437,670,cancelled=unittest.mock.ANY)
         self.v.select_position.assert_called_once_with(3,"heroes","warden_live")
 
-    def test_no_collector_skips_only_from_fresh_scout_and_counts_budget(self):
+    def test_no_collector_uses_one_safe_side(self):
+        from vision.deployment import choose_side
+        left=[(220,220),(235,204),(260,190),(286,172)]
+        right=[(650,250),(675,270)]
+        self.assertEqual(choose_side(left+right,430,360,[]),left)
+
+    def test_no_safe_edge_rechecks_once_and_does_not_next(self):
         self.a.limit=2
         self.enter()
-        self.v.deck.return_value=[(0,"troops","dragon")]
         self.v.drop_points.return_value=[]
-        self.v.scout_stamp.return_value=np.zeros((20,50),np.uint8)
-        self.on("OPPONENT_FOUND")
-        self.assertEqual(self.input.click.call_count,3)
-        self.on("OPPONENT_FOUND");self.on("OPPONENT_FOUND")
-        self.input.click.assert_called_with(778,568,cancelled=unittest.mock.ANY)
-        self.on("OPPONENT_FOUND")
-        self.assertEqual(self.input.click.call_count,4)
-        self.on("SEARCHING");self.on("OPPONENT_FOUND");self.on("OPPONENT_FOUND")
-        with self.assertRaisesRegex(RuntimeError,"giới hạn"):
-            self.on("OPPONENT_FOUND")
-        self.assertEqual((self.a.started,self.a.completed,self.a.skipped),(2,0,1))
-
-    def test_no_collector_after_countdown_never_clicks_next_or_surrender(self):
-        self.enter()
-        self.v.deck.return_value=[(0,"troops","dragon")]
-        self.v.drop_points.return_value=[]
-        self.on("OPPONENT_FOUND");self.on("IN_BATTLE")
-        with self.assertRaisesRegex(RuntimeError,"màn trinh sát"):
+        self.on("OPPONENT_FOUND"); self.on("IN_BATTLE")
+        with self.assertRaisesRegex(RuntimeError,"No verified ONNX"):
             self.on("IN_BATTLE")
+        self.assertEqual(self.a.started,1)
+        self.assertEqual(self.v.drop_points.call_count,2)
         self.assertEqual(self.input.click.call_count,3)
+
+    def test_completed_deck_without_verified_troop_is_partial(self):
+        self.a.limit=1
+        self.enter()
+        self.a.deck=[(0,"troops","dragon")]
+        self.a.card=1
+        self.on("BATTLE_RESULT"); self.on("HOME")
+        self.assertTrue(self.on("HOME"))
+        self.assertEqual((self.a.completed,self.a.partial),(0,1))
+
+    def test_verified_deployment_continues_after_sixtieth_tap(self):
+        self.a.active=True
+        self.a.points=[(160,220)]
+        self.a.deck=[(0,"troops","dragon")]
+        self.a.drops=60
+        self.v.selected.return_value=self.v.known.return_value=True
+        self.v.troop_count.return_value=1
+        self.on("IN_BATTLE")
+        self.input.click.assert_called_once_with(160,220,cancelled=unittest.mock.ANY)
+        self.v.troop_count.return_value=0
+        self.on("IN_BATTLE")
+        self.assertEqual((self.a.card,self.a.verified_troops),(1,1))
 
 
 class InactivityScreenTests(unittest.TestCase):

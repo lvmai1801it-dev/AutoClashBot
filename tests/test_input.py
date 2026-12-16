@@ -346,7 +346,10 @@ class GuestZoomTests(unittest.TestCase):
   ABS_MT_POSITION_Y : value 0, min 0, max 732, fuzz 0
 """
         guest = object.__new__(GuestInput)
-        guest._guest = Mock(side_effect=[listing,None])
+        guest._device = Mock()
+        guest._device.check.return_value.render = 12
+        guest._touch_binding = None
+        guest._guest = Mock(side_effect=[listing,None,None])
         guest.zoom_out()
         self.assertEqual(guest._guest.call_args_list[0].args,("getevent -pl",None))
         command = guest._guest.call_args_list[1].args[0]
@@ -355,6 +358,10 @@ class GuestZoomTests(unittest.TestCase):
         self.assertIn("/dev/input/event2 3 53 120",command)
         self.assertIn("/dev/input/event2 3 53 413",command)
         self.assertNotIn("input tap",command)
+        guest.zoom_out()
+        self.assertEqual(guest._guest.call_count,3)
+        self.assertEqual(guest._guest.call_args.args,(command,None))
+        guest._device.check.return_value.render = 13
         guest._guest = Mock(return_value=listing+listing.replace("event2","event3"))
         with self.assertRaises(RuntimeError):
             guest.zoom_out()

@@ -2,6 +2,8 @@
 from pathlib import Path
 import logging
 from tempfile import gettempdir
+from time import perf_counter
+from vision.deployment import choose_side
 import cv2
 import numpy as np
 
@@ -49,6 +51,8 @@ class Screen:
         for role,name,file in IMGXML_CARDS:
             if (path := IMGXML_BAR / file).is_file():
                 self.catalog[role,name+"__imgxml"] = load(path)
+            elif zone is not None:
+                log.warning("Missing optional ImgXML portrait: %s; using tracked portrait fallback.", file)
 
         # Tiền xử lý các kích thước mẫu kho một lần. Chỉ khớp trong vùng bản đồ của frame hiện tại.
         self.resource_patterns = {"collectors": [], "storages": []}
@@ -408,9 +412,11 @@ class Screen:
         std = np.array([.229,.224,.225], np.float32)
         tensor = np.zeros((1,3,736,864), np.float32)
         tensor[0,:,:732,:860] = ((image-mean)/std).transpose(2,0,1)
+        started = perf_counter()
         score = self.zone.run(None,{self.zone.get_inputs()[0].name:tensor})[0]
         if score.shape != (1,3,736,864) or not np.isfinite(score).all():
             raise RuntimeError("Model vùng thả trả dữ liệu không hợp lệ.")
+        log.info("ONNX ms=%.2f", (perf_counter()-started)*1000)
         cls = score[0].argmax(0)[:732,:860]
         if (cls==1).sum() < 6000 or (cls==2).sum() < 3000:
             raise RuntimeError("Không xác minh được làng và UI trong model vùng thả.")
@@ -436,20 +442,9 @@ class Screen:
                     if all((x-u)**2+(y-v)**2>18**2 for u,v in pts):
                         pts.append((x,y))
                     break
-        if len(pts) < 8:
-            raise RuntimeError("Model chưa tìm đủ điểm hợp lệ để chạy All Troops an toàn.")
-        stores=self.resource_hits(cls,"collectors")
-        if not stores:
-            return []
-        def priority(p):
-            x,y=p
-            return sum((1-c)*np.exp(-((x-u)**2+(y-v)**2)/145**2) for c,u,v,_ in stores)
-        pts.sort(key=priority,reverse=True)
-        best=pts[0]
-        nearby=[p for p in pts if (p[0]-best[0])**2+(p[1]-best[1])**2<135**2]
-        if len(nearby)<3:
-            return []
-        self.spell_points = self.inner_points(cls, nearby, cx, cy)
-        log.info("Cụm khai thác: %s | %d điểm ONNX cùng phía, điểm đầu %s",
-                 [(name,x,y,round(c,3)) for c,x,y,name in stores],len(nearby),best)
-        return nearby
+        stores = self.resource_hits(cls, "collectors")
+        points = choose_side(pts, cx, cy, stores)
+        self.spell_points = self.inner_points(cls, points, cx, cy)
+        log.info("Deployment collectors=%s troop_points=%s spell_points=%s",
+                 [(name,x,y) for _,x,y,name in stores], points, self.spell_points)
+        return points

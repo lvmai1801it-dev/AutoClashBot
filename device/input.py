@@ -126,6 +126,7 @@ class GuestInput:
 
     def __init__(self, device, is_running):
         self._device, self._is_running = device, is_running
+        self._touch_binding = self._touch = None
         user32 = ct.WinDLL("user32", use_last_error=True)
         self._thread = user32.GetWindowThreadProcessId
         self._thread.argtypes = (w.HWND, ct.POINTER(w.DWORD))
@@ -148,8 +149,17 @@ class GuestInput:
         return True
 
     def zoom_out(self, *, cancelled=None):
-        touch = _touchscreen(self._guest("getevent -pl", cancelled, output=True))
-        self._guest(_pinch(*touch), cancelled)
+        current = self._device.check()
+        instance = self._device.instance
+        if (self._touch_binding is None or self._touch_binding[0] is not instance
+                or self._touch_binding[1] != current.render):
+            self._touch = _touchscreen(self._guest("getevent -pl", cancelled, output=True))
+            self._touch_binding = instance, current.render
+        try:
+            self._guest(_pinch(*self._touch), cancelled)
+        except (OSError, RuntimeError):
+            self._touch_binding = None
+            raise
 
     def _guest(self, command, cancelled, *, output=False):
         device = self._device

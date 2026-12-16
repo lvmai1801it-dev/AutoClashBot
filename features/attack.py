@@ -51,7 +51,7 @@ class Attack:
         self.popup_absent = 0
         self.last_id = -1
         self.points = None
-        self.card = self.drops = 0
+        self.card = self.drops = self.verified_troops = 0
         self.count_unread_since = None
         self.engaged_at = None
 
@@ -188,7 +188,7 @@ class Attack:
                     self.completed += 1
                     log.info("Hoàn thành trận số %d", self.completed)
                 self.active = self.results = False
-                self.card = self.drops = 0
+                self.card = self.drops = self.verified_troops = 0
                 self.count_unread_since = None
                 self.points = self.engaged_at = self.deck = self.deck_probe = self.selected_card = None
                 self.rechecked_zone = False
@@ -202,6 +202,7 @@ class Attack:
             if self.limit is not None and self.started >= self.limit:
                 return True
             self.started += 1
+            log.info("Search budget reserved: %d/%s (Find)", self.started, self.limit)
             self.degraded = False
             self.zoomed = False
             self.loot_ok = not any(self.loot_min.values())
@@ -214,8 +215,11 @@ class Attack:
                 self.engaged_at = tick
             self._deploy(state,frame,cancelled)
         elif state == "BATTLE_RESULT" and self.active:
-            if self.event_reward or (self.deck is not None and self.card < len(self.deck)):
+            if (self.event_reward or not self.deck or not self.verified_troops
+                    or self.card < len(self.deck)):
                 self.degraded = True
+                log.warning("Incomplete deployment: verified troops=%d, slots=%d/%d, pending event=%s",
+                            self.verified_troops,self.card,len(self.deck or ()),bool(self.event_reward))
             self.results = True
             self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in CHEST_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
@@ -234,13 +238,14 @@ class Attack:
         self.skipped += 1
         self.consecutive_skips += 1
         self.started += 1
+        log.info("Search budget reserved: %d/%s (Next)", self.started, self.limit)
         self.degraded = False
         self.zoomed = False
         self.deck = self.points = self.engaged_at = self.selected_card = None
         self.loot_ok = not any(self.loot_min.values())
         self.loot_probe = self.loot_since = None
         self.rechecked_zone = False
-        self.card = self.drops = 0
+        self.card = self.drops = self.verified_troops = 0
         self._send(frame,cancelled,(778,568),reason,
                    lambda s:s=="SEARCHING" or (s=="OPPONENT_FOUND" and
                        np.abs(self.vision.scout_stamp().astype(np.int16)-old).mean()>22),12)
@@ -293,17 +298,13 @@ class Attack:
             return
         if self.points is None:
             self.points = self.vision.drop_points()
-            if not self.points and state=="OPPONENT_FOUND" and not self.rechecked_zone:
-                # The scout label may appear one frame before the map is fully visible.
+            if not self.points and not self.rechecked_zone:
                 self.rechecked_zone = True
                 self.points = None
-                log.info("Chưa đủ dấu hiệu collector; đối chiếu thêm một frame mới.")
-            return  # Lấy frame mới sau suy luận trước khi quyết định bấm bất kỳ nút nào.
-        if not self.points:
-            if state != "OPPONENT_FOUND" or self.drops:
-                raise RuntimeError("Không có điểm phía collector và không còn ở màn trinh sát; không thao tác.")
-            self._next(frame,cancelled,"Bỏ qua đối thủ thiếu cụm collector")
+                log.warning("No safe edge on first frame; retrying on a fresh frame.")
             return
+        if not self.points:
+            raise RuntimeError("No verified ONNX deployment edge after two frames; no Next or drop.")
         self.consecutive_skips=0
         if self.deck is None:
             deck = self.vision.deck()
@@ -355,8 +356,6 @@ class Attack:
             if not self.vision.known(i,role,name):
                 return self._skip_card(f"{name}: selected portrait not verified")
             self.selected_card = (i,role,name)
-        if self.drops >= 60:
-            raise RuntimeError("Đã chạm giới hạn thao tác trong trận, không tiếp tục thả.")
         points = self.vision.spell_points if role == "spells" else self.points
         if not points:
             raise RuntimeError("No verified spell targets inside the base.")
@@ -368,14 +367,15 @@ class Attack:
             if counted:
                 remaining = self.vision.troop_count(i)
                 if remaining == old-1:
+                    self.verified_troops += (role == "troops")
+                    log.info("Verified %s slot=%d x%d -> x%d at %s", name,i+1,old,remaining,pt)
                     if remaining == 0:
                         self.card += 1
-                    if role == "spells":
-                        log.info("Verified %s: x%d -> x%d", name, old, remaining)
                     return True
                 return False
             if np.abs(self.vision.hero_mark(i).astype(np.int16)-old).mean() >= 13:
                 self.card += 1
+                log.info("Verified hero portrait transition: %s slot=%d at %s",name,i+1,pt)
                 return True
             return False
         self.drops += 1
