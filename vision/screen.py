@@ -2,8 +2,8 @@
 from pathlib import Path
 import logging
 from tempfile import gettempdir
-from time import perf_counter
-from vision.deployment import choose_side
+from uuid import uuid4
+from vision.deployment import inner_points, plan_deployment
 import cv2
 import numpy as np
 
@@ -18,6 +18,9 @@ IMGXML_CARDS = (
     ("heroes","barbarian_king","King_100_92.png"),
     ("heroes","minion_prince","Prince_100_92.png"),
     ("heroes","warden","Warden_100_92.png"),
+    ("heroes","archer_queen","Queen_100_91.png"),
+    ("heroes","rc","Champion_100_92.png"),
+    ("troops","event_ice_wizard","IceWiz_100_92.png"),
 )
 
 # Mỗi template là một crop UI, không chứa tên, số tài nguyên hay ảnh làng.
@@ -126,7 +129,7 @@ class Screen:
         return "UNKNOWN"
 
     def save_reward_stall(self):
-        path = Path(gettempdir()) / "AutoClashBot-reward-stall.png"
+        path = Path(gettempdir()) / f"AutoClashBot-reward-stall-{uuid4().hex[:12]}.png"
         try:
             path.write_bytes(cv2.imencode(".png", self.bgr)[1].tobytes())
         except (OSError, cv2.error) as error:
@@ -162,9 +165,16 @@ class Screen:
             return None
         return x+u+t.shape[1]//2,y+v+t.shape[0]//2
 
-    def hero_mark(self, i):
-        x=CARD_X[i]
-        return self.bgr[634:715,x-23:x+23].copy()
+    def hero_health(self, i):
+        # MyBot-style verification: a new green health bar above the portrait,
+        # not just changed portrait pixels (selection and glow also change them).
+        x = CARD_X[i]
+        b,g,r = cv2.split(self.bgr[619:632, x-26:x+26])
+        green = (g > 125) & (r < 115) & (b < 100)
+        return bool((green.sum(axis=1) >= 22).sum() >= 2)
+
+    def camera_stamp(self):
+        return cv2.resize(self.gray[160:535,86:811], (90,46), interpolation=cv2.INTER_AREA)
 
     def _portrait_hit(self, i, art):
         left = CARD_X[i]-36
@@ -278,20 +288,20 @@ class Screen:
                 if name.startswith("battle_reward_troop_"):
                     troop = name.removeprefix("battle_reward_troop_")
                     troop = "event_yeti" if troop == "frost_yeti" else "event_" + troop
-                    if ("troops", troop) in self.catalog and (hit := self.locate(name,(left,402,right,530),.87)):
+                    if any(self._unit_art("troops", troop)) and (hit := self.locate(name,(left,402,right,530),.87)):
                         return (hit[0],hit[1]-100), troop
         return None
 
     def event_slots(self, name):
-        art = self.catalog.get(("troops", name))
-        if art is None:
-            return ()
+        arts = tuple(self._unit_art("troops", name))
+        other_arts = [art for (role,stem),art in self.catalog.items()
+                      if role != "troops" or self._unit_name(stem) != name]
         matches = []
         for i in range(len(CARD_X)):
-            if self.remaining(i) and (score := self._portrait(i,art)) >= .83 and all(
-                self._portrait(i,other) <= score-.025
-                for key,other in self.catalog.items() if key != ("troops",name)
-            ):
+            if not self.remaining(i):
+                continue
+            score = max((self._portrait(i,art) for _,art in arts), default=-1.)
+            if score >= .84 and all(self._portrait(i,art) <= score-.025 for art in other_arts):
                 matches.append(i)
         return tuple(matches)
 
@@ -389,62 +399,10 @@ class Screen:
         # Một match cô lập không đủ tin cậy để đổi hướng toàn bộ quân.
         return [a for a in kept if any(25**2<(a[1]-b[1])**2+(a[2]-b[2])**2<180**2 for b in kept)]
 
-    @staticmethod
-    def inner_points(cls, points, cx, cy):
-        safe = cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8))
-        out = []
-        for x,y in points:
-            # Follow each troop lane into the base, without using the UI or the edge.
-            for t in (.34,.42,.50,.58,.66):
-                a,b = round(x+(cx-x)*t),round(y+(cy-y)*t)
-                if 86 <= a < 811 and 160 <= b < 535 and safe[b,a]:
-                    if all((a-u)**2+(b-v)**2 >= 22**2 for u,v in out):
-                        out.append((a,b))
-                        break
-        return out
+    inner_points = staticmethod(inner_points)
 
     def drop_points(self):
-        self.spell_points = []
         if self.zone is None:
             raise RuntimeError("Thiếu deploy_zone.onnx; không suy đoán tọa độ thả quân.")
-        image = self.bgr[:,:,::-1].astype(np.float32) / 255
-        mean = np.array([.485,.456,.406], np.float32)
-        std = np.array([.229,.224,.225], np.float32)
-        tensor = np.zeros((1,3,736,864), np.float32)
-        tensor[0,:,:732,:860] = ((image-mean)/std).transpose(2,0,1)
-        started = perf_counter()
-        score = self.zone.run(None,{self.zone.get_inputs()[0].name:tensor})[0]
-        if score.shape != (1,3,736,864) or not np.isfinite(score).all():
-            raise RuntimeError("Model vùng thả trả dữ liệu không hợp lệ.")
-        log.info("ONNX ms=%.2f", (perf_counter()-started)*1000)
-        cls = score[0].argmax(0)[:732,:860]
-        if (cls==1).sum() < 6000 or (cls==2).sum() < 3000:
-            raise RuntimeError("Không xác minh được làng và UI trong model vùng thả.")
-        bad = cv2.dilate((cls!=0).astype(np.uint8), np.ones((29,29),np.uint8))
-        # Chỉ bản đồ, ngoài HUD, thanh quân, timer và các nút góc; không dùng điểm cố định nếu model loại.
-        bad[:160,:] = 1
-        bad[535:,:] = 1
-        bad[:,:86] = 1
-        bad[:,811:] = 1
-        n,_labels,stats,centres = cv2.connectedComponentsWithStats((cls==1).astype(np.uint8))
-        if n < 2:
-            raise RuntimeError("Không tìm được vùng cấm thả.")
-        cx,cy = centres[1+int(stats[1:,cv2.CC_STAT_AREA].argmax())]
-        pts = []
-        for a in np.linspace(0,2*np.pi,48,endpoint=False):
-            crossed = False
-            for d in range(0,710,5):
-                x,y = round(cx+d*np.cos(a)),round(cy+d*np.sin(a))
-                if not (0 <= x < 860 and 0 <= y < 732):
-                    break
-                crossed = crossed or cls[y,x] == 1
-                if crossed and not bad[y,x]:
-                    if all((x-u)**2+(y-v)**2>18**2 for u,v in pts):
-                        pts.append((x,y))
-                    break
-        stores = self.resource_hits(cls, "collectors")
-        points = choose_side(pts, cx, cy, stores)
-        self.spell_points = self.inner_points(cls, points, cx, cy)
-        log.info("Deployment collectors=%s troop_points=%s spell_points=%s",
-                 [(name,x,y) for _,x,y,name in stores], points, self.spell_points)
+        points, self.spell_points = plan_deployment(self.zone, self.bgr, self.resource_hits)
         return points

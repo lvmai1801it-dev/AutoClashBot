@@ -29,6 +29,7 @@ class Attack:
     def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None):
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.zoom_out, self.zoomed = zoom_out, False
+        self.zoom_probe = None
         self.started = self.completed = self.partial = 0
         self.degraded = False
         self.skipped = 0
@@ -216,6 +217,7 @@ class Attack:
             log.info("Search budget reserved: %d/%s (Find)", self.started, self.limit)
             self.degraded = False
             self.zoomed = False
+            self.zoom_probe = None
             self.loot_ok = not any(self.loot_min.values())
             self.loot_probe = self.loot_since = None
             self.active = True
@@ -252,6 +254,7 @@ class Attack:
         log.info("Search budget reserved: %d/%s (Next)", self.started, self.limit)
         self.degraded = False
         self.zoomed = False
+        self.zoom_probe = None
         self.deck = self.points = self.engaged_at = self.selected_card = None
         self.loot_ok = not any(self.loot_min.values())
         self.loot_probe = self.loot_since = None
@@ -299,14 +302,32 @@ class Attack:
             if now-self.loot_since > 4:
                 self._next(frame,cancelled,"Bỏ qua đối thủ chưa xác minh được OCR loot")
             return
-        if state == "OPPONENT_FOUND" and self.zoom_out and not self.zoomed:
-            self.zoom_out(cancelled=cancelled)
+        if self.zoom_out and not self.zoomed:
+            stamp = self.vision.camera_stamp()
+            tick = self.clock()
+            if self.zoom_probe is None:
+                if state != "OPPONENT_FOUND":
+                    self.degraded = True
+                    self.zoomed = True
+                    log.warning("Camera not verified: battle began before zoom.")
+                    return
+                self.zoom_out(cancelled=cancelled)
+                self.zoom_probe = stamp, None, self.clock() + .35
+                log.info("Zoom out: waiting for a fresh scout frame.")
+                return
+            before, previous, settle = self.zoom_probe
+            if tick < settle:
+                return
+            if previous is None or np.abs(stamp.astype(np.int16)-previous).mean() > 3:
+                if tick < settle + 2:
+                    self.zoom_probe = before, stamp, settle
+                    return
+                self.degraded = True
+                log.warning("Camera still unstable after zoom; will not count as a full pass.")
+            else:
+                log.info("Camera stable after zoom (map change %.2f); validating ONNX geometry.",
+                         np.abs(stamp.astype(np.int16)-before).mean())
             self.zoomed = True
-            self.zoom_settled = self.clock() + .35
-            log.info("Zoom out: waiting for a fresh scout frame.")
-            return
-        if self.zoomed and self.clock() < self.zoom_settled:
-            return
         if self.points is None:
             self.points = self.vision.drop_points()
             if not self.points and not self.rechecked_zone:
@@ -352,6 +373,8 @@ class Attack:
             if count == 0:
                 self.card += 1
                 return
+        if role == "heroes" and self.vision.hero_health(i):
+            return self._skip_card(f"{name}: ability already active; refused another tap")
         live = ("OPPONENT_FOUND","IN_BATTLE")
         if not self.vision.selected(i):
             xy = self.vision.select_position(i,role,name)
@@ -371,8 +394,10 @@ class Attack:
         if not points:
             raise RuntimeError("No verified spell targets inside the base.")
         pt = points[self.drops%len(points)]
-        old = count if counted else self.vision.hero_mark(i)
+        old = count if counted else None
+        health_frame = None
         def deployed(s):
+            nonlocal health_frame
             if s not in live:
                 return False
             if counted:
@@ -384,11 +409,17 @@ class Attack:
                         self.card += 1
                     return True
                 return False
-            if np.abs(self.vision.hero_mark(i).astype(np.int16)-old).mean() >= 13:
-                self.card += 1
-                log.info("Verified hero portrait transition: %s slot=%d at %s",name,i+1,pt)
-                return True
-            return False
+            if s != "IN_BATTLE" or not self.vision.hero_health(i):
+                health_frame = None
+                return False
+            if health_frame is None:
+                health_frame = self.last_id
+                return False
+            if health_frame == self.last_id:
+                return False
+            self.card += 1
+            log.info("Verified deployed hero health bar: %s slot=%d at %s",name,i+1,pt)
+            return True
         self.drops += 1
         log.info("Thả %s từ ô %d tại %s", name,i+1,pt)
         self._send(frame,cancelled,pt,"Thả quân",deployed,3)

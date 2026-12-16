@@ -110,6 +110,8 @@ class AttackTests(unittest.TestCase):
 
     def test_zoom_precedes_onnx_and_waits_for_fresh_scout(self):
         self.a.zoom_out = Mock()
+        import numpy as np
+        self.v.camera_stamp.return_value = np.zeros((5,5),dtype=np.uint8)
         self.enter()
         self.v.drop_points.return_value = [(230,260)]
         self.on("OPPONENT_FOUND")
@@ -118,6 +120,8 @@ class AttackTests(unittest.TestCase):
         self.on("OPPONENT_FOUND",advance=.1)
         self.v.drop_points.assert_not_called()
         self.on("OPPONENT_FOUND",advance=.3)
+        self.v.drop_points.assert_not_called()
+        self.on("OPPONENT_FOUND")
         self.v.drop_points.assert_called_once()
         self.a.zoom_out.assert_called_once()
 
@@ -518,12 +522,30 @@ class AttackTests(unittest.TestCase):
 
     def test_warden_selection_uses_measured_portrait_position(self):
         self.a.active=True;self.a.points=[(160,220)]
-        self.a.deck=[(3,"heroes","warden_live")]
+        self.a.deck=[(3,"heroes","warden")]
+        self.v.hero_health.return_value=False
         self.v.known.return_value=True
         self.v.selected.return_value=False
         self.on("IN_BATTLE")
         self.input.click.assert_called_once_with(437,670,cancelled=unittest.mock.ANY)
-        self.v.select_position.assert_called_once_with(3,"heroes","warden_live")
+        self.v.select_position.assert_called_once_with(3,"heroes","warden")
+
+    def test_hero_requires_health_on_two_fresh_battle_frames(self):
+        self.enter()
+        self.a.points = [(200,250)]
+        self.a.deck = [(3,"heroes","warden")]
+        self.v.known.return_value = self.v.selected.return_value = True
+        self.v.hero_health.return_value = False
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.card,0)
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.card,0)
+        self.v.hero_health.return_value = True
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.card,0)
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.card,1)
+        self.input.click.assert_called_with(200,250,cancelled=unittest.mock.ANY)
 
     def test_no_collector_uses_one_safe_side(self):
         from vision.deployment import choose_side
