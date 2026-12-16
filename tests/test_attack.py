@@ -184,6 +184,27 @@ class AttackTests(unittest.TestCase):
         self.assertEqual(self.a.deck,[])
         self.input.click.assert_not_called()
 
+    def test_timed_unknown_reward_waits_without_click_and_returns_partial(self):
+        self.a.limit=1
+        self.a.reward_currency=True
+        self.enter()
+        self.a.deck=[(0,"troops","dragon")]
+        self.a.card=self.a.verified_troops=1
+        self.v.popup="reward"
+        self.v.reward_progress.return_value=120
+        self.v.reward_target.return_value=None
+        self.input.click.reset_mock()
+        self.on("POPUP")
+        with self.assertLogs("coc.ATTACK","WARNING"):
+            self.on("POPUP",advance=9)
+        self.on("POPUP",advance=9)
+        self.input.click.assert_not_called()
+        self.v.save_reward_stall.assert_called_once()
+        self.on("BATTLE_RESULT");self.on("HOME")
+        with self.assertLogs("coc.ATTACK","WARNING"):
+            self.assertTrue(self.on("HOME"))
+        self.assertEqual((self.a.completed,self.a.partial),(0,1))
+
     def test_result_with_unverified_drop_returns_home_but_is_partial(self):
         self.a.limit=1
         self.enter()

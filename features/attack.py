@@ -39,6 +39,7 @@ class Attack:
         self.loot_ok = not any(self.loot_min.values())
         self.loot_probe = self.loot_since = None
         self.reward_wait = None
+        self.reward_unverified = False
         self.reward_troop = self.event_reward = self.reward_probe = None
         self.reward_bar = None
         self.active = False
@@ -116,7 +117,15 @@ class Attack:
             target = self.vision.reward_target() if self.reward_currency else None
             if not target:
                 self.reward_probe = None
-                if tick-self.since > 8:
+                elapsed = tick-self.since
+                if self.vision.popup == "reward" and self.vision.reward_progress() is not None:
+                    if elapsed > 8 and not self.reward_unverified:
+                        self.vision.save_reward_stall()
+                        self.reward_unverified = self.degraded = True
+                        log.warning("Timed reward not identified; waiting without clicking.")
+                    if elapsed <= 24:
+                        return False
+                if elapsed > 8:
                     raise RuntimeError("Popup thưởng chưa có lựa chọn đã xác minh.")
                 return False
             if target != self.reward_probe:
@@ -141,6 +150,7 @@ class Attack:
             log.info("Popup thưởng đã đóng.")
             return False
         self.reward_probe = None
+        self.reward_unverified = False
         if self.pending and self.pending.name == "Mở Battle thường" and (
             state == CHEST_WAIT_SKIP or state in CHEST_ACTIONS
         ):
