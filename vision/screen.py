@@ -19,6 +19,7 @@ IMGXML_CARDS = (
     ("heroes","barbarian_king","King_100_92.png"),
     ("heroes","minion_prince","Prince_100_92.png"),
     ("heroes","warden","Warden_100_92.png"),
+    ("heroes","duke","Duke_100_92.png"),
     ("heroes","archer_queen","Queen_100_91.png"),
     ("heroes","rc","Champion_100_92.png"),
     ("troops","event_ice_wizard","IceWiz_100_92.png"),
@@ -229,8 +230,9 @@ class Screen:
         cards=[]
         for i,x in enumerate(CARD_X):
             # Một thẻ có viền màu tối và nền sáng ở sát đầu; canvas trống vẫn thấy bản đồ.
-            edge=self.bgr[638:644,x-18:x+18].astype(np.int16)
-            filled=((edge.max(2)-edge.min(2)>45)&(edge.max(2)>128)).mean()>.62
+            upper = self.bgr[638:656,x-18:x+18].astype(np.int16)
+            saturated = (upper.max(2)-upper.min(2)>45) & (upper.max(2)>128)
+            filled = any(saturated[j:j+6].mean()>.62 for j in (0,3,6,9,12))
             scores = {}
             for (role,stem),art in self.catalog.items():
                 key = role,self._unit_name(stem)

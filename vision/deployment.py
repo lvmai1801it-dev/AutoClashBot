@@ -97,3 +97,10 @@ def plan_deployment(zone, bgr, resource_hits):
     log.info("Deployment collectors=%s troop_points=%s spell_points=%s",
              [(name,x,y) for _,x,y,name in stores], points, spells)
     return points, spells
+
+
+def spread_spell_point(points, placed):
+    """Use the most separated remaining safe point, including both ends of the lane."""
+    if not placed:
+        return max(points, key=lambda p: max(hypot(p[0]-x,p[1]-y) for x,y in points))
+    return max(points, key=lambda p: min(hypot(p[0]-x,p[1]-y) for x,y in placed))

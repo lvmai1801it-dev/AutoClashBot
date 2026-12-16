@@ -7,6 +7,7 @@ from time import perf_counter_ns
 import numpy as np
 
 from system.clock import now
+from vision.deployment import spread_spell_point
 
 log = logging.getLogger("coc.ATTACK")
 CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
@@ -30,6 +31,7 @@ class Attack:
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.zoom_out, self.zoomed = zoom_out, False
         self.zoom_probe = None
+        self.rage_used = []
         self.started = self.completed = self.partial = 0
         self.degraded = False
         self.skipped = 0
@@ -218,6 +220,7 @@ class Attack:
             self.degraded = False
             self.zoomed = False
             self.zoom_probe = None
+            self.rage_used.clear()
             self.loot_ok = not any(self.loot_min.values())
             self.loot_probe = self.loot_since = None
             self.active = True
@@ -255,6 +258,7 @@ class Attack:
         self.degraded = False
         self.zoomed = False
         self.zoom_probe = None
+        self.rage_used.clear()
         self.deck = self.points = self.engaged_at = self.selected_card = None
         self.loot_ok = not any(self.loot_min.values())
         self.loot_probe = self.loot_since = None
@@ -393,7 +397,11 @@ class Attack:
         points = self.vision.spell_points if role == "spells" else self.points
         if not points:
             raise RuntimeError("No verified spell targets inside the base.")
-        pt = points[self.drops%len(points)]
+        if name == "rage":
+            pt = spread_spell_point(points,self.rage_used)
+            self.rage_used.append(pt)
+        else:
+            pt = points[self.drops%len(points)]
         old = count if counted else None
         health_frame = None
         def deployed(s):

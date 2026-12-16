@@ -547,6 +547,14 @@ class AttackTests(unittest.TestCase):
         self.assertEqual(self.a.card,1)
         self.input.click.assert_called_with(200,250,cancelled=unittest.mock.ANY)
 
+    def test_rage_spreads_over_both_ends_before_filling_center(self):
+        from vision.deployment import spread_spell_point
+        points = [(x,250) for x in (200,225,250,275,300)]
+        placed = []
+        for _ in range(3):
+            placed.append(spread_spell_point(points,placed))
+        self.assertEqual(placed,[(200,250),(300,250),(250,250)])
+
     def test_no_collector_uses_one_safe_side(self):
         from vision.deployment import choose_side
         left=[(220,220),(235,204),(260,190),(286,172)]
