@@ -7,7 +7,6 @@ from time import perf_counter_ns
 import numpy as np
 
 from system.clock import now
-from vision.screen import CARD_X
 
 log = logging.getLogger("coc.ATTACK")
 CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
@@ -27,9 +26,11 @@ class Pending:
     verified: Callable[[str], bool]
 
 class Attack:
-    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None):
+    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None):
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
-        self.started = self.completed = 0
+        self.zoom_out, self.zoomed = zoom_out, False
+        self.started = self.completed = self.partial = 0
+        self.degraded = False
         self.skipped = 0
         self.consecutive_skips = 0
         self.rechecked_zone = False
@@ -46,7 +47,7 @@ class Attack:
         self.since = clock()
         self.pending = None
         self.hwnd = None
-        self.deck = self.deck_probe = None
+        self.deck = self.deck_probe = self.selected_card = None
         self.popup_absent = 0
         self.last_id = -1
         self.points = None
@@ -56,7 +57,7 @@ class Attack:
 
     def fresh(self):
         # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
-        self.points = self.deck_probe = None
+        self.points = self.deck_probe = self.selected_card = None
         self.count_unread_since = None
         self.rechecked_zone = False
         self.since = self.clock()
@@ -66,6 +67,15 @@ class Attack:
         self.pending = Pending(name, frame.id, self.clock(), perf_counter_ns(), timeout, verified)
         self.controller.click(*xy, cancelled=cancelled)
         log.info("%s | frame %d", name, frame.id)
+
+    def _skip_card(self, reason):
+        self.degraded = True
+        self.selected_card = None
+        slot = self.deck[self.card][0]
+        log.warning("Skipped army slot %d: %s",slot+1,reason)
+        self.vision.save_army_sample(slot)
+        self.card += 1
+        self.count_unread_since = None
 
     def step(self, frame, cancelled=lambda:False):
         if frame.id <= self.last_id:
@@ -86,6 +96,7 @@ class Attack:
         if not self.controller or cancelled():
             return False
         if state == "POPUP":
+            self.selected_card = None
             if self.vision.popup not in ("reward","reward_end"):
                 raise RuntimeError("Mất kết nối hoặc cần tải lại; dừng an toàn, không tự đăng nhập.")
             self.popup_absent=0
@@ -112,7 +123,8 @@ class Attack:
                 self.reward_probe = target
                 return False
             self.reward_probe = None
-            xy, self.reward_troop = target
+            xy, troop = target
+            self.reward_troop = troop if self.vision.popup == "reward" else None
             self.reward_wait=tick
             self.reward_bar=self.vision.reward_progress()
             self.controller.click(*xy,cancelled=cancelled)
@@ -141,17 +153,19 @@ class Attack:
                 log.debug("Đã xác nhận %s trên frame %d", p.name, frame.id)
                 self.pending = None
                 return False
-            if tick-p.sent_at > p.timeout:
+            card_action = p.name in ("Chọn ô quân", "Thả quân")
+            if (card_action and state in ("OPPONENT_FOUND","IN_BATTLE","BATTLE_RESULT")
+                    and (tick-p.sent_at > p.timeout or state == "BATTLE_RESULT")):
+                self.pending = None
+                self._skip_card(f"{p.name}: not verified; no retry")
+                if state != "BATTLE_RESULT":
+                    return False
+            elif tick-p.sent_at > p.timeout:
                 if any(p.name == action[1] for action in CHEST_ACTIONS.values()):
                     self.vision.save_reward_stall()
                 raise RuntimeError(f"Không xác minh được {p.name}; không gửi lại.")
-            elif state != "BATTLE_RESULT":
-                return False
-            elif p.name not in ("Chọn ô quân", "Thả quân"):
-                return False
             else:
-                # Trận kết thúc là tín hiệu UI mới có thể đến ngay giữa lúc xác minh quân.
-                self.pending = None
+                return False
         if state == CHEST_WAIT_SKIP and (not self.active or self.results):
             if self.reward_currency and tick-self.since > 75:
                 self.vision.save_reward_stall()
@@ -167,14 +181,18 @@ class Attack:
             if self.active:
                 if not self.results:
                     raise RuntimeError("Trở về HOME mà chưa thấy kết quả; không tính trận thành công.")
-                self.completed += 1
+                if self.degraded:
+                    self.partial += 1
+                    log.warning("Returned home after partial battle; not counted as passed (%d).",self.partial)
+                else:
+                    self.completed += 1
+                    log.info("Hoàn thành trận số %d", self.completed)
                 self.active = self.results = False
                 self.card = self.drops = 0
                 self.count_unread_since = None
-                self.points = self.engaged_at = self.deck = self.deck_probe = None
+                self.points = self.engaged_at = self.deck = self.deck_probe = self.selected_card = None
                 self.rechecked_zone = False
                 self.event_reward = None
-                log.info("Hoàn thành trận số %d", self.completed)
             if self.limit is not None and self.started >= self.limit:
                 return True
             self._send(frame,cancelled,(64,675),"Mở Battle thường",lambda s:s=="ATTACK_MENU",5)
@@ -184,6 +202,8 @@ class Attack:
             if self.limit is not None and self.started >= self.limit:
                 return True
             self.started += 1
+            self.degraded = False
+            self.zoomed = False
             self.loot_ok = not any(self.loot_min.values())
             self.loot_probe = self.loot_since = None
             self.active = True
@@ -194,6 +214,8 @@ class Attack:
                 self.engaged_at = tick
             self._deploy(state,frame,cancelled)
         elif state == "BATTLE_RESULT" and self.active:
+            if self.event_reward or (self.deck is not None and self.card < len(self.deck)):
+                self.degraded = True
             self.results = True
             self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in CHEST_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
@@ -212,7 +234,9 @@ class Attack:
         self.skipped += 1
         self.consecutive_skips += 1
         self.started += 1
-        self.deck = self.points = self.engaged_at = None
+        self.degraded = False
+        self.zoomed = False
+        self.deck = self.points = self.engaged_at = self.selected_card = None
         self.loot_ok = not any(self.loot_min.values())
         self.loot_probe = self.loot_since = None
         self.rechecked_zone = False
@@ -232,6 +256,7 @@ class Attack:
                 self.event_reward = None
                 log.info("Đã xác minh lính sự kiện %s ở ô %d sau popup.", name, slots[0]+1)
             elif self.clock() >= deadline:
+                self.degraded = True
                 self.event_reward = None
                 log.info("Không thấy ô lính sự kiện %s đã xác minh; không thả.", name)
             else:
@@ -258,6 +283,14 @@ class Attack:
             if now-self.loot_since > 4:
                 self._next(frame,cancelled,"Bỏ qua đối thủ chưa xác minh được OCR loot")
             return
+        if state == "OPPONENT_FOUND" and self.zoom_out and not self.zoomed:
+            self.zoom_out(cancelled=cancelled)
+            self.zoomed = True
+            self.zoom_settled = self.clock() + .35
+            log.info("Zoom out: waiting for a fresh scout frame.")
+            return
+        if self.zoomed and self.clock() < self.zoom_settled:
+            return
         if self.points is None:
             self.points = self.vision.drop_points()
             if not self.points and state=="OPPONENT_FOUND" and not self.rechecked_zone:
@@ -278,9 +311,18 @@ class Attack:
             if deck != self.deck_probe:
                 self.deck_probe = deck
                 return
-            self.deck, self.deck_probe = deck, None
-            if any(role == "spells" for _,role,_ in self.deck) and not self.vision.spell_points:
-                raise RuntimeError("No verified spell targets inside the base.")
+            self.deck, self.deck_probe = [], None
+            for i,role,name in deck:
+                if role == "unknown" or (role == "spells" and not self.vision.spell_points):
+                    self.degraded = True
+                    log.warning("Skipped army slot %d: unverified card or spell target",i+1)
+                    if role == "unknown":
+                        self.vision.save_army_sample(i)
+                else:
+                    self.deck.append((i,role,name))
+            if not self.deck:
+                self.degraded = True
+                return
             log.info("Thanh quân: %s", ", ".join(name for _,_,name in self.deck))
             log.info("OCR tài nguyên đối thủ: %s", self.vision.resources(enemy=True))
         i,role,name=self.deck[self.card]
@@ -292,19 +334,27 @@ class Attack:
                 if self.count_unread_since is None:
                     self.count_unread_since = tick
                 elif tick-self.count_unread_since > 2.5:
-                    raise RuntimeError(f"OCR không xác minh được số quân ô {i+1}; không thả.")
+                    self._skip_card("unreadable quantity")
                 return
             self.count_unread_since = None
             if count == 0:
                 self.card += 1
                 return
-        if not self.vision.known(i,role,name):
-            raise RuntimeError(f"Không xác minh được ô {name}.")
         live = ("OPPONENT_FOUND","IN_BATTLE")
         if not self.vision.selected(i):
-            xy = (CARD_X[i]-9,666) if name in ("warden","warden_live") else (CARD_X[i],690)
-            return self._send(frame,cancelled,xy,"Chọn ô quân",
-                              lambda s:s in live and self.vision.selected(i),2.5)
+            xy = self.vision.select_position(i,role,name)
+            if not xy:
+                return self._skip_card(f"{name}: portrait not verified")
+            def selected(s):
+                if s not in live or not self.vision.selected(i):
+                    return False
+                self.selected_card = (i,role,name)
+                return True
+            return self._send(frame,cancelled,xy,"Chọn ô quân",selected,2.5)
+        if self.selected_card != (i,role,name):
+            if not self.vision.known(i,role,name):
+                return self._skip_card(f"{name}: selected portrait not verified")
+            self.selected_card = (i,role,name)
         if self.drops >= 60:
             raise RuntimeError("Đã chạm giới hạn thao tác trong trận, không tiếp tục thả.")
         points = self.vision.spell_points if role == "spells" else self.points
@@ -318,13 +368,16 @@ class Attack:
             if counted:
                 remaining = self.vision.troop_count(i)
                 if remaining == old-1:
+                    if remaining == 0:
+                        self.card += 1
                     if role == "spells":
                         log.info("Verified %s: x%d -> x%d", name, old, remaining)
                     return True
                 return False
-            return np.abs(self.vision.hero_mark(i).astype(np.int16)-old).mean() >= 13
+            if np.abs(self.vision.hero_mark(i).astype(np.int16)-old).mean() >= 13:
+                self.card += 1
+                return True
+            return False
         self.drops += 1
-        if not counted:
-            self.card += 1
         log.info("Thả %s từ ô %d tại %s", name,i+1,pt)
         self._send(frame,cancelled,pt,"Thả quân",deployed,3)

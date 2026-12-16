@@ -10,6 +10,14 @@ from vision.ocr_regions import read_builders, read_lab_builder, read_region
 
 log = logging.getLogger("coc.SCREEN")
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "templates"
+IMGXML_BAR = ASSETS.parent / "imgxml" / "Attack" / "Home Village" / "AttackBar"
+IMGXML_CARDS = (
+    ("troops","dragon","Drag_100_92.png"),
+    ("heroes","barbarian_king","King_100_92.png"),
+    ("heroes","minion_prince","Prince_100_92.png"),
+    ("heroes","warden","Warden_100_92.png"),
+)
+
 # Mỗi template là một crop UI, không chứa tên, số tài nguyên hay ảnh làng.
 MARKS = {
     "home": (21, 695, 89, 719), "build": (759, 695, 834, 722),
@@ -38,6 +46,10 @@ class Screen:
             return t
         self.templates = {p.stem:load(p) for cat in ("ui","popups") for p in (ASSETS/cat).glob("*.png")}
         self.catalog = {(cat,p.stem):load(p) for cat in ("troops","heroes","spells") for p in (ASSETS/cat).glob("*.png")}
+        for role,name,file in IMGXML_CARDS:
+            if (path := IMGXML_BAR / file).is_file():
+                self.catalog[role,name+"__imgxml"] = load(path)
+
         # Tiền xử lý các kích thước mẫu kho một lần. Chỉ khớp trong vùng bản đồ của frame hiện tại.
         self.resource_patterns = {"collectors": [], "storages": []}
         for folder, patterns in self.resource_patterns.items():
@@ -150,40 +162,86 @@ class Screen:
         x=CARD_X[i]
         return self.bgr[634:715,x-23:x+23].copy()
 
-    def _portrait(self, i, art):
-        x=CARD_X[i]
-        r=self.gray[643:716,x-36:x+36]
-        h,w=art.shape
+    def _portrait_hit(self, i, art):
+        left = CARD_X[i]-36
+        r = self.gray[643:716,left:left+72]
+        h,w = art.shape
         if h>r.shape[0] or w>r.shape[1]:
-            return -1.
-        return float(cv2.matchTemplate(r,art,cv2.TM_CCOEFF_NORMED).max())
+            return -1., None
+        _,score,_,(x,y) = cv2.minMaxLoc(cv2.matchTemplate(r,art,cv2.TM_CCOEFF_NORMED))
+        return score, (left+x+w//2, min(681,max(654,643+y+h//2)))
+
+    def _portrait(self, i, art):
+        return self._portrait_hit(i,art)[0]
+
+    @staticmethod
+    def _unit_name(stem):
+        # Variant filenames such as warden_live or dragon__winter are not unit IDs.
+        return stem.split("__",1)[0].removesuffix("_live")
+
+    def _unit_art(self, role, name):
+        return ((stem,art) for (r,stem),art in self.catalog.items()
+                if r == role and self._unit_name(stem) == name)
+
+    def select_position(self, i, role, name):
+        candidates = []
+        for stem,art in self._unit_art(role,name):
+            score,point = self._portrait_hit(i,art)
+            if stem.endswith("__imgxml"):
+                if score >= .84:
+                    candidates.append((score,(CARD_X[i],670)))
+            elif score >= .72:
+                candidates.append((score,point))
+        return max(candidates,key=lambda hit:hit[0],default=(-1.,None))[1]
+
+    def save_army_sample(self, i):
+        if not self.remaining(i):
+            return
+        x = CARD_X[i]
+        folder = Path(gettempdir()) / "AutoClashBot-army-live"
+        path = folder / f"slot_{i+1:02d}.png"
+        try:
+            folder.mkdir(exist_ok=True)
+            if cv2.imwrite(str(path),self.bgr[653:702,x-31:x+31]):
+                log.info("Saved live portrait crop: %s",path.name)
+        except (OSError,cv2.error) as error:
+            log.warning("Could not save live portrait crop: %s",error)
 
     def scout_stamp(self):
         return self.gray[6:42,47:195].copy()
 
     def deck(self):
         cards=[]
-        count=0
         for i,x in enumerate(CARD_X):
             # Một thẻ có viền màu tối và nền sáng ở sát đầu; canvas trống vẫn thấy bản đồ.
             edge=self.bgr[638:644,x-18:x+18].astype(np.int16)
             filled=((edge.max(2)-edge.min(2)>45)&(edge.max(2)>128)).mean()>.62
-            scored=sorted(((self._portrait(i,t),role,name) for (role,name),t in self.catalog.items()),reverse=True)
+            scores = {}
+            for (role,stem),art in self.catalog.items():
+                key = role,self._unit_name(stem)
+                score = self._portrait(i,art)
+                # ImgXML patches can be very small; never infer a card on bare map.
+                if not stem.endswith("__imgxml") or (filled and score >= .84):
+                    scores[key] = max(scores.get(key,-1.),score)
+            scored = sorted(((score,role,name) for (role,name),score in scores.items()),reverse=True)
             if not scored or scored[0][0]<.79:
-                if filled:raise RuntimeError(f"Ô quân {i+1} chưa có mẫu đủ tin cậy.")
+                if filled:
+                    cards.append((i,"unknown",f"slot {i+1}"))
                 continue
-            best,role,name=scored[0]
-            if len(scored)>1 and best-scored[1][0]<.025:
-                if filled:raise RuntimeError(f"Mẫu nhận dạng ô quân {i+1} không phân biệt được.")
+            best,role,name = scored[0]
+            other = scored[1][0] if len(scored)>1 else -1.
+            if best-other<.025:
+                if filled:
+                    cards.append((i,"unknown",f"slot {i+1}"))
                 continue
             cards.append((i,role,name))
-            count+=role=="troops"
-        if not count:
+        if not cards:
             raise RuntimeError("Chưa nhận ra quân trong thanh triển khai.")
-        return sorted(cards,key=lambda c:("troops","heroes","spells").index(c[1]))
+        return sorted(cards,key=lambda c:("troops","heroes","spells","unknown").index(c[1]))
 
     def known(self,i,role,name):
-        return self._portrait(i,self.catalog[(role,name)])>=.72
+        return any(self._portrait(i,art)>=(.84 if stem.endswith("__imgxml") else .72)
+                   for stem,art in self._unit_art(role,name))
 
     def reward_progress(self):
         if self.popup_anchor is None:

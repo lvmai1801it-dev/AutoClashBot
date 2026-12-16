@@ -332,3 +332,30 @@ class GuestInputTests(unittest.TestCase):
             self.controller.click(10, 20, cancelled=cancelled)
         self.child.kill.assert_called_once()
         self.spawn.assert_called_once()
+
+
+class GuestZoomTests(unittest.TestCase):
+    def test_zoom_uses_discovered_guest_touch_only(self):
+        from device.input import GuestInput
+        listing = """add device 1: /dev/input/event2
+  name: "User Input"
+  BTN_TOOL_FINGER
+  ABS_MT_SLOT : value 0, min 0, max 15, fuzz 0
+  ABS_MT_TRACKING_ID : value 0, min 0, max 65535, fuzz 0
+  ABS_MT_POSITION_X : value 0, min 0, max 860, fuzz 0
+  ABS_MT_POSITION_Y : value 0, min 0, max 732, fuzz 0
+"""
+        guest = object.__new__(GuestInput)
+        guest._guest = Mock(side_effect=[listing,None])
+        guest.zoom_out()
+        self.assertEqual(guest._guest.call_args_list[0].args,("getevent -pl",None))
+        command = guest._guest.call_args_list[1].args[0]
+        self.assertIn("trap 'set +e; ",command)
+        self.assertEqual(command.count("/dev/input/event2 3 57 -1"),2)
+        self.assertIn("/dev/input/event2 3 53 120",command)
+        self.assertIn("/dev/input/event2 3 53 413",command)
+        self.assertNotIn("input tap",command)
+        guest._guest = Mock(return_value=listing+listing.replace("event2","event3"))
+        with self.assertRaises(RuntimeError):
+            guest.zoom_out()
+        guest._guest.assert_called_once()

@@ -115,7 +115,8 @@ def main(argv=()) -> int:
                 feature_session = lifecycle.session
                 feature = (StorageScan(vision, controller) if args.storage else
                            Attack(vision, controller, args.max_battles,
-                                  reward_currency=not args.manual_rewards, loot_min=loot_min))
+                                  reward_currency=not args.manual_rewards, loot_min=loot_min,
+                                  zoom_out=controller.zoom_out if args.attack else None))
             if feature.step(frame, cancelled or (lambda: False)):
                 if args.attack:
                     log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)

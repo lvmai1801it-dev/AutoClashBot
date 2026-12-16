@@ -1,7 +1,9 @@
 """Primitive Win32 cho Render HWND đã được Device xác minh, không gửi lại."""
 import ctypes as ct
 from ctypes import wintypes as w
+import re
 import subprocess
+from tempfile import TemporaryFile
 from time import perf_counter
 
 from device.window import GAME_SIZE
@@ -138,15 +140,23 @@ class GuestInput:
         if not tid or not self._info(tid, ct.byref(info)):
             raise RuntimeError("Cannot verify MEmu mouse capture.")
         if info.capture:
-            raise RuntimeError("Mouse capture observed; no tap retry.")
+            raise RuntimeError("Mouse capture observed; no input retry.")
 
     def click(self, x, y, *, cancelled=None):
         x, y = _point(x, y)
+        self._guest(f"input tap {x} {y}", cancelled)
+        return True
+
+    def zoom_out(self, *, cancelled=None):
+        touch = _touchscreen(self._guest("getevent -pl", cancelled, output=True))
+        self._guest(_pinch(*touch), cancelled)
+
+    def _guest(self, command, cancelled, *, output=False):
         device = self._device
 
         def guard():
             if not self._is_running() or (cancelled and (cancelled() or not self._is_running())):
-                raise InterruptedError("Tap cancelled; delivery may already have happened.")
+                raise InterruptedError("Guest input cancelled; delivery may already have happened.")
 
         guard()
         if device.index is None or device.instance is None or device.window is None:
@@ -161,10 +171,11 @@ class GuestInput:
         self._check_capture(current.render)
         guard()
         deadline = perf_counter() + 4
-        with subprocess.Popen(
-            [str(device.memuc), "execcmd", "-i", str(instance.index), f"input tap {x} {y}"],
+        with TemporaryFile() as result, subprocess.Popen(
+            [str(device.memuc), "execcmd", "-i", str(instance.index), command],
             cwd=device.memuc.parent, creationflags=subprocess.CREATE_NO_WINDOW,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, stdout=result if output else subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         ) as child:
             try:
                 while True:
@@ -173,11 +184,53 @@ class GuestInput:
                     status = child.poll()
                     if status is not None:
                         if status:
-                            raise RuntimeError(f"MEMUC tap exited {status}; no retry.")
-                        return True
+                            raise RuntimeError(f"MEMUC guest command exited {status}; no retry.")
+                        if output:
+                            result.seek(0)
+                            return result.read().decode(errors="replace")
+                        return None
                     if perf_counter() >= deadline:
-                        raise TimeoutError("MEMUC tap timed out; delivery uncertain; no retry.")
+                        raise TimeoutError("MEMUC guest command timed out; delivery uncertain; no retry.")
                     sleep(.02)
             finally:
                 if child.poll() is None:
                     child.kill()
+
+
+def _touchscreen(listing):
+    matches = []
+    for path, block in re.findall(
+        r"^add device \d+: (/dev/input/event\d+)\r?\n(.*?)(?=^add device |\Z)",
+        listing, re.M | re.S,
+    ):
+        axes = [re.search(rf"\b{axis}\s*:[^\n]*\bmin 0, max (\d+)", block)
+                for axis in ("ABS_MT_SLOT","ABS_MT_POSITION_X","ABS_MT_POSITION_Y")]
+        if all(axes) and "ABS_MT_TRACKING_ID" in block and "BTN_TOOL_FINGER" in block:
+            slots, x, y = (int(a[1]) for a in axes)
+            if slots >= 1 and x >= 300 and y >= 300:
+                matches.append((path,x,y))
+    if len(matches) != 1:
+        raise RuntimeError("Cannot identify one MEmu multi-touch device.")
+    return matches[0]
+
+
+def _pinch(path, max_x, max_y, *, inward=True):
+    # RektBot's symmetric two-contact evdev pinch; one guest command, no desktop input.
+    width,height = GAME_SIZE
+    cx,cy = width//2,height//2
+    start,end = (310,17) if inward else (45,305)
+    def ev(*values):
+        return "sendevent " + path + " " + " ".join(map(str,values))
+    release = [ev(3,47,0),ev(3,57,-1),ev(3,47,1),ev(3,57,-1),ev(1,325,0),ev(0,0,0)]
+    # Release both contacts even if a sendevent fails or the shell exits early.
+    cmds = ["set -e", "trap 'set +e; " + "; ".join(release) + "' EXIT", ev(1,325,1)]
+    for i in range(13):
+        r = start + (end-start)*i/12
+        for slot,x in enumerate((cx-r,cx+r)):
+            cmds.append(ev(3,47,slot))
+            if not i:
+                cmds.extend((ev(3,57,201+slot),ev(3,54,round(cy*max_y/height)),
+                             ev(3,48,5),ev(3,58,8)))
+            cmds.append(ev(3,53,round(x*max_x/width)))
+        cmds.extend((ev(0,0,0),"sleep 0.02"))
+    return "; ".join(cmds)
