@@ -2,6 +2,7 @@
 from pathlib import Path
 import logging
 from tempfile import gettempdir
+from time import perf_counter
 from uuid import uuid4
 from vision.deployment import inner_points, plan_deployment
 import cv2
@@ -228,9 +229,28 @@ class Screen:
     def scout_stamp(self):
         return self.gray[6:42,47:195].copy()
 
+    def empty_slot(self, x):
+        # The translucent placeholder has regularly spaced dashes on both horizontal sides.
+        # Map colors can imitate a card, but not the dashed frame on two edges.
+        if self.gray is None:
+            return False
+        def dashed(rows):
+            for y in rows:
+                band = self.gray[y-2:y+3, x-26:x+26].astype(np.int16)
+                high = 2*band[2]-band[0]-band[4] > 18
+                edges = np.diff(np.r_[False, high, False].astype(np.int8))
+                starts = [a for a,b in zip(np.flatnonzero(edges==1),np.flatnonzero(edges==-1)) if 3<=b-a<=8]
+                if len(starts)>=4 and sum(8<=b-a<=14 for a,b in zip(starts,starts[1:]))>=3:
+                    return True
+            return False
+        return dashed(range(636,642)) and dashed(range(718,725))
+
     def deck(self):
+        began = perf_counter()
         cards=[]
         for i,x in enumerate(CARD_X):
+            if self.empty_slot(x):
+                continue
             # Một thẻ có viền màu tối và nền sáng ở sát đầu; canvas trống vẫn thấy bản đồ.
             upper = self.bgr[638:656,x-18:x+18].astype(np.int16)
             saturated = (upper.max(2)-upper.min(2)>45) & (upper.max(2)>128)
@@ -256,6 +276,7 @@ class Screen:
             cards.append((i,role,name))
         if not cards:
             raise RuntimeError("Chưa nhận ra quân trong thanh triển khai.")
+        log.info("AttackBar ms=%.2f", (perf_counter()-began)*1000)
         return sorted(cards,key=lambda c:("troops","heroes","spells","unknown").index(c[1]))
 
     def known(self,i,role,name):
@@ -295,6 +316,13 @@ class Screen:
                     troop = "event_yeti" if troop == "frost_yeti" else "event_" + troop
                     if any(self._unit_art("troops", troop)) and (hit := self.locate(name,(left,402,right,530),.87)):
                         return (hit[0],hit[1]-100), troop
+        # Full Rock: prefer deployable event troops. A verified free resource
+        # is safe when the remaining event choice (e.g. Santa's Surprise) is unsupported.
+        for left,right in slots:
+            if not self.locate("full",(left,228,right,321),.86):
+                hit = self.locate("battle_reward_dark_elixir",(left,402,right,530),.93)
+                if hit:
+                    return (hit[0],hit[1]-95), None
         return None
 
     def event_slots(self, name):

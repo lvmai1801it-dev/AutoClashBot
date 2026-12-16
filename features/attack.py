@@ -25,6 +25,7 @@ class Pending:
     sent_ns: int
     timeout: float
     verified: Callable[[str], bool]
+    can_retry: Callable[[str], bool] | None = None
 
 class Attack:
     def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None):
@@ -50,6 +51,8 @@ class Attack:
         self.screen = ""
         self.since = clock()
         self.pending = None
+        self.menu_attempts = 0
+        self.retry_card = None
         self.hwnd = None
         self.deck = self.deck_probe = self.selected_card = None
         self.popup_absent = 0
@@ -66,9 +69,9 @@ class Attack:
         self.rechecked_zone = False
         self.since = self.clock()
 
-    def _send(self, frame, cancelled, xy, name, verified, timeout):
+    def _send(self, frame, cancelled, xy, name, verified, timeout, *, can_retry=None):
         # Ghi dấu trước I/O: timeout hoặc hủy có thể xảy ra sau khi DOWN đã đến.
-        self.pending = Pending(name, frame.id, self.clock(), perf_counter_ns(), timeout, verified)
+        self.pending = Pending(name, frame.id, self.clock(), perf_counter_ns(), timeout, verified, can_retry)
         self.controller.click(*xy, cancelled=cancelled)
         log.info("%s | frame %d", name, frame.id)
 
@@ -144,6 +147,12 @@ class Attack:
             log.info("Đã gửi lựa chọn thưởng tại %s, đang xác minh popup đóng.", xy)
             return False
         if self.reward_wait is not None:
+            if state in ("UNKNOWN","LOADING","SEARCHING"):
+                self.popup_absent = 0
+                if tick-self.reward_wait > 24:
+                    self.vision.save_reward_stall("reward-transition")
+                    raise RuntimeError("Reward screen did not resolve; no retry.")
+                return False
             self.popup_absent+=1
             if self.popup_absent < 2:return False
             self.reward_wait=None
@@ -160,6 +169,7 @@ class Attack:
         ):
             # Return Home can briefly expose Battle before a queued chest appears.
             self.pending = None
+            self.menu_attempts = 0
             return False
         if self.pending:
             p = self.pending
@@ -171,6 +181,9 @@ class Attack:
             if (card_action and state in ("OPPONENT_FOUND","IN_BATTLE","BATTLE_RESULT")
                     and (tick-p.sent_at > p.timeout or state == "BATTLE_RESULT")):
                 self.pending = None
+                if p.can_retry and p.can_retry(state):
+                    log.warning("Drop did not decrement on fresh frames; trying one other verified troop point.")
+                    return False
                 self._skip_card(f"{p.name}: not verified; no retry")
                 if state != "BATTLE_RESULT":
                     return False
@@ -182,7 +195,16 @@ class Attack:
                     raise RuntimeError("Battle HUD still unknown after deployment; no input retry.")
                 return False
             elif tick-p.sent_at > p.timeout:
-                if any(p.name == action[1] for action in CHEST_ACTIONS.values()):
+                if p.name == "Mở Battle thường":
+                    if state == "HOME" and tick-self.since >= .5 and self.menu_attempts == 1:
+                        self.pending = None
+                        log.warning("Battle menu not open; retrying one verified, free HOME tap.")
+                        return False
+                    if state in ("UNKNOWN","LOADING","HOME") and tick-p.sent_at <= p.timeout+4:
+                        if state != "HOME" or tick-self.since < .5:
+                            return False
+                    self.vision.save_reward_stall("battle-menu")
+                elif any(p.name == action[1] for action in CHEST_ACTIONS.values()):
                     self.vision.save_reward_stall()
                 raise RuntimeError(f"Không xác minh được {p.name}; không gửi lại.")
             else:
@@ -213,11 +235,15 @@ class Attack:
                 self.count_unread_since = None
                 self.points = self.engaged_at = self.deck = self.deck_probe = self.selected_card = None
                 self.rechecked_zone = False
-                self.event_reward = None
+                self.event_reward = self.retry_card = None
             if self.limit is not None and self.started >= self.limit:
                 return True
+            if self.started and tick-self.since < .5:
+                return False
+            self.menu_attempts += 1
             self._send(frame,cancelled,(64,675),"Mở Battle thường",lambda s:s=="ATTACK_MENU",5)
         elif state == "ATTACK_MENU" and not self.active:
+            self.menu_attempts = 0
             self._send(frame,cancelled,(146,494),"Tìm trận Battle thường",lambda s:s=="ARMY_CONFIRM",6)
         elif state == "ARMY_CONFIRM" and not self.active:
             if self.limit is not None and self.started >= self.limit:
@@ -266,6 +292,7 @@ class Attack:
         self.zoomed = False
         self.zoom_probe = None
         self.rage_used.clear()
+        self.retry_card = None
         self.deck = self.points = self.engaged_at = self.selected_card = None
         self.loot_ok = not any(self.loot_min.values())
         self.loot_probe = self.loot_since = None
@@ -406,18 +433,28 @@ class Attack:
             raise RuntimeError("No verified spell targets inside the base.")
         if name == "rage":
             pt = spread_spell_point(points,self.rage_used)
+            if pt is None:
+                return self._skip_card("no unused verified Rage point")
             self.rage_used.append(pt)
         else:
             pt = points[self.drops%len(points)]
         old = count if counted else None
-        health_frame = None
+        health_frame = unchanged_frame = None
+        stable_unchanged = False
         def deployed(s):
-            nonlocal health_frame
+            nonlocal health_frame, unchanged_frame, stable_unchanged
             if s not in live:
                 return False
             if counted:
                 remaining = self.vision.troop_count(i)
+                if remaining == old and s == "IN_BATTLE" and self.vision.selected(i):
+                    stable_unchanged = unchanged_frame is not None and unchanged_frame < self.last_id
+                    unchanged_frame = self.last_id
+                else:
+                    unchanged_frame = None
+                    stable_unchanged = False
                 if remaining == old-1:
+                    self.retry_card = None
                     self.verified_troops += (role == "troops")
                     log.info("Verified %s slot=%d x%d -> x%d at %s", name,i+1,old,remaining,pt)
                     if remaining == 0:
@@ -435,6 +472,15 @@ class Attack:
             self.card += 1
             log.info("Verified deployed hero health bar: %s slot=%d at %s",name,i+1,pt)
             return True
+        def can_retry(state):
+            key = (i, name, old)
+            if (state != "IN_BATTLE" or not stable_unchanged or len(points)<2
+                    or self.retry_card == key or self.selected_card!=(i,role,name)):
+                return False
+            self.retry_card = key
+            return True
+
         self.drops += 1
         log.info("Thả %s từ ô %d tại %s", name,i+1,pt)
-        self._send(frame,cancelled,pt,"Thả quân",deployed,3)
+        self._send(frame,cancelled,pt,"Thả quân",deployed,3,
+                   can_retry=can_retry if role=="troops" else None)

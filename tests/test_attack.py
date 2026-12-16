@@ -43,6 +43,37 @@ class AttackTests(unittest.TestCase):
             self.on("UNKNOWN")
         self.input.click.assert_called_once()
 
+    def test_menu_retries_once_only_after_stable_home(self):
+        self.on("HOME")
+        self.on("UNKNOWN",advance=5.5)
+        self.input.click.assert_called_once()
+        self.on("HOME",advance=0.2)
+        self.input.click.assert_called_once()
+        self.on("HOME",advance=.6)
+        self.on("HOME")
+        self.assertEqual(self.input.click.call_count,2)
+        with self.assertRaises(RuntimeError):
+            self.on("HOME",advance=5.5)
+        self.v.save_reward_stall.assert_called_once_with("battle-menu")
+        self.assertEqual(self.a.started,0)
+        self.assertEqual(self.input.click.call_count,2)
+
+    def test_one_retry_on_another_point_after_unchanged_counts(self):
+        self.a.active=True
+        self.a.points=[(160,220),(190,260)]
+        self.a.deck=[(0,"troops","dragon")]
+        self.v.known.return_value=self.v.selected.return_value=True
+        self.v.troop_count.return_value=9
+        self.on("IN_BATTLE")
+        self.on("IN_BATTLE")
+        self.on("IN_BATTLE",advance=3)
+        self.on("IN_BATTLE")
+        self.assertEqual([call.args for call in self.input.click.call_args_list],[(160,220),(190,260)])
+        self.on("IN_BATTLE")
+        self.on("IN_BATTLE",advance=3)
+        self.assertEqual(self.input.click.call_count,2)
+        self.assertTrue(self.a.degraded)
+
     def test_counts_only_after_home_and_starts_next_in_same_feature(self):
         self.enter()
         for _ in range(2):
@@ -735,3 +766,16 @@ class ImgXmlCardTests(unittest.TestCase):
         self.assertEqual(screen.deck(),[(0,"troops","dragon")])
         screen.bgr[638:644,347:383]=(220,70,40)
         self.assertIn((4,"heroes","warden"),screen.deck())
+
+class P53AttackBarReplayTests(unittest.TestCase):
+    def test_bright_map_under_empty_slots_is_not_an_unknown_card(self):
+        from pathlib import Path
+        import cv2
+        screen=Screen()
+        path=Path(__file__).resolve().parents[1]/"docs/evidence/p5_2/battle_07/army_classified.png"
+        bar=cv2.imread(str(path))
+        self.assertIsNotNone(bar)
+        screen.bgr=np.pad(bar,((629,5),(0,0),(0,0)))
+        screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
+        self.assertTrue(screen.empty_slot(726))
+        self.assertFalse(screen.empty_slot(508))

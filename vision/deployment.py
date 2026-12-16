@@ -34,12 +34,11 @@ def inner_points(cls, points, cx, cy):
     out = []
     for x,y in points:
         # Follow each troop lane into the base, without using the UI or the edge.
-        for t in (.34,.42,.50,.58,.66):
+        for t in (.28,.34,.42,.50,.58,.66,.74):
             a,b = round(x+(cx-x)*t),round(y+(cy-y)*t)
             if 86 <= a < 811 and 160 <= b < 535 and safe[b,a]:
                 if all((a-u)**2+(b-v)**2 >= 22**2 for u,v in out):
                     out.append((a,b))
-                    break
     return out
 
 
@@ -102,5 +101,6 @@ def plan_deployment(zone, bgr, resource_hits):
 def spread_spell_point(points, placed):
     """Use the most separated remaining safe point, including both ends of the lane."""
     if not placed:
-        return max(points, key=lambda p: max(hypot(p[0]-x,p[1]-y) for x,y in points))
-    return max(points, key=lambda p: min(hypot(p[0]-x,p[1]-y) for x,y in placed))
+        return max(points, key=lambda p: max(hypot(p[0]-x,p[1]-y) for x,y in points), default=None)
+    return max((p for p in points if p not in placed),
+               key=lambda p: min(hypot(p[0]-x,p[1]-y) for x,y in placed), default=None)
