@@ -1,0 +1,11 @@
+battle,dragon_start,dragon_drops,dragon_end,heroes_observed,rage,event_drops,reward_wait_unverified,reward_closed_after_verified_click,chest_skip_confirm,verified_home,seconds,status
+1,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,,0,1,False,True,138.93,ARMY+HOME
+2,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,,0,1,False,True,80.71,ARMY+HOME
+3,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,event_yeti:2;event_frostmites:2,0,3,True,True,150.66,ARMY+HOME
+4,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,,0,0,False,True,60.09,ARMY+HOME
+5,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,,0,1,False,True,137.27,ARMY+HOME
+6,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,event_cookie:7,1,2,False,True,91.39,PARTIAL
+7,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,,1,0,False,True,110.13,PARTIAL
+8,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,event_cookie:6,0,1,False,True,78.1,ARMY+HOME
+9,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,,0,1,False,True,78.36,ARMY+HOME
+10,8,8,0,barbarian_king;minion_prince;warden,NOT OBSERVED,event_ice_hound:2,0,1,False,True,181.86,ARMY+HOME
