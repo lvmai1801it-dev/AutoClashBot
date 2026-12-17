@@ -813,6 +813,20 @@ class P53AttackBarReplayTests(unittest.TestCase):
             self.assertIn((slot,"troops","balloon",count),screen.remaining_cards(set()))
         self.assertEqual(screen.troop_count(2),0)  # Dragon also has the compact x0.
 
+    def test_shifted_deployed_warden_is_not_an_unknown_remaining_card(self):
+        from pathlib import Path
+        import cv2
+        screen=Screen()
+        path=Path(__file__).resolve().parents[1]/"docs/evidence/p5_3_1/retest_zero/final_army_with_health.png"
+        bar=cv2.imread(str(path))
+        self.assertIsNotNone(bar)
+        screen.bgr=np.pad(bar,((619,5),(0,0),(0,0)))
+        screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
+        self.assertIn((5,"unknown","slot 6",None),screen.remaining_cards(set()))
+        cards=screen.remaining_cards({"warden","minion_prince"})
+        self.assertIn((3,"troops","balloon",0),cards)
+        self.assertTrue(all(card[3] == 0 for card in cards))
+
     def test_live_ram_rider_x6_is_still_available_at_final_scan(self):
         from pathlib import Path
         import cv2

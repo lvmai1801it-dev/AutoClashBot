@@ -288,8 +288,14 @@ class Screen:
     def remaining_cards(self, verified_heroes, verified_hero_slots=()):
         cards = []
         for i,role,name in self.deck(allow_empty=True):
-            if role == "unknown" and i in verified_hero_slots:
-                continue
+            if role == "unknown":
+                # Reward insertion can move an already-deployed portrait.
+                # Require both its live health bar and previously verified identity.
+                if i in verified_hero_slots or (self.hero_health(i) and any(
+                    self._portrait(i,art) >= .79 for hero in verified_heroes
+                    for _,art in self._unit_art("heroes",hero)
+                )):
+                    continue
             if role == "heroes":
                 if name in verified_heroes or not self.remaining(i):
                     continue
