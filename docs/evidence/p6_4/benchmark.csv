@@ -1,0 +1,10 @@
+stage,count,mean_ms,p50_ms,p95_ms,max_ms,p6_3_p50_ms,p6_3_p95_ms
+"Capture, opponent frames",38,5.033,3.66,11.178,11.843,4.556,8.236
+"Screen Detection, opponent frames",38,25.959,24.84,32.934,38.566,32.35,59.087
+"OCR total, verdict samples",10,11.003,10.395,13.895,15.153,14.576,40.779
+Game load to first eligible OCR,10,2340.8,2289.0,2978.4,3063.0,,
+Opponent Found to verdict,10,403.4,427.5,441.75,444.0,,
+Plan tick (ONNX + collector + diagnostics),10,3931.0,3914.0,4253.1,4281.0,,
+Final Army Scan,87,53.297,52.21,70.431,100.84,,
+Reward sent to closed,12,589.083,559.0,685.15,689.0,,
+IN_BATTLE to HOME,10,98977.9,85166.5,169041.35,187940.0,,

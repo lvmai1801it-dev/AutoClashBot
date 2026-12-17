@@ -1,0 +1,324 @@
+time_local,attempt,event
+18:37:51.044,0,Màn hình: HOME
+18:37:55.300,0,[HOME] Resources updated session=daf7862e frame=444091193013200
+18:37:55.967,0,Màn hình: ATTACK_MENU
+18:37:56.756,0,Màn hình: ARMY_CONFIRM
+18:37:56.882,1,Search budget reserved: 1/8 (Find)
+18:37:57.376,1,Màn hình: HOME
+18:37:59.417,1,Màn hình: OPPONENT_FOUND
+18:37:59.749,1,"[SEARCH] Opponent 01/8 frame=46 loot={'gold': 1303200, 'elixir': 944296, 'dark': 4352} ocr_ms=21.539 load_ms=2640.0 retries=1 status=VERIFIED decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:38:08.544,1,Màn hình: IN_BATTLE
+18:38:08.555,1,"Verified edragon slot=1 x9 -> x8 at (134, 264)"
+18:38:09.081,1,"Verified edragon slot=1 x8 -> x7 at (161, 231)"
+18:38:09.594,1,"Verified edragon slot=1 x7 -> x6 at (195, 207)"
+18:38:10.134,1,"Verified edragon slot=1 x6 -> x5 at (223, 183)"
+18:38:10.653,1,"Verified edragon slot=1 x5 -> x4 at (256, 168)"
+18:38:11.211,1,"Verified edragon slot=1 x4 -> x3 at (134, 264)"
+18:38:11.764,1,"Verified edragon slot=1 x3 -> x2 at (161, 231)"
+18:38:12.293,1,"Verified edragon slot=1 x2 -> x1 at (195, 207)"
+18:38:12.913,1,"Verified edragon slot=1 x1 -> x0 at (223, 183)"
+18:38:14.066,1,"Verified balloon slot=2 x3 -> x2 at (256, 168)"
+18:38:14.577,1,"Verified balloon slot=2 x2 -> x1 at (134, 264)"
+18:38:15.237,1,"Verified balloon slot=2 x1 -> x0 at (161, 231)"
+18:38:16.632,1,"Verified deployed hero health bar: rc slot=3 at (195, 207)"
+18:38:18.073,1,"Verified deployed hero health bar: minion_prince slot=4 at (223, 183)"
+18:38:19.331,1,"Verified rage slot=5 x5 -> x4 at (178, 305)"
+18:38:19.853,1,"Verified rage slot=5 x4 -> x3 at (327, 188)"
+18:38:20.374,1,"Verified rage slot=5 x3 -> x2 at (259, 241)"
+18:38:20.847,1,"Verified rage slot=5 x2 -> x1 at (218, 273)"
+18:38:21.488,1,"Verified rage slot=5 x1 -> x0 at (286, 220)"
+18:38:22.609,1,"Verified freeze slot=6 x1 -> x0 at (350, 184)"
+18:38:22.908,1,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:38:36.906,1,Màn hình: POPUP
+18:38:39.047,1,"Đã gửi lựa chọn thưởng tại (667, 348), đang xác minh popup đóng."
+18:38:39.472,1,Màn hình: IN_BATTLE
+18:38:42.061,1,"Verified event_frostmites slot=5 x3 -> x2 at (134, 264)"
+18:38:42.544,1,"Verified event_frostmites slot=5 x2 -> x1 at (161, 231)"
+18:38:43.051,1,"Verified event_frostmites slot=5 x1 -> x0 at (195, 207)"
+18:38:43.363,1,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'troops', 'event_frostmites', 0), (5, 'spells', 'rage', 0), (6, 'spells', 'freeze', 0)]; unresolved=[]"
+18:39:18.309,1,Màn hình: BATTLE_RESULT
+18:39:18.819,1,Màn hình: BATTLE_RESULT
+18:39:20.256,1,Màn hình: HOME
+18:39:20.370,1,Hoàn thành trận số 1
+18:39:21.101,1,[HOME] Resources updated session=daf7862e frame=444176998585000
+18:39:21.741,1,Màn hình: ATTACK_MENU
+18:39:22.393,1,Màn hình: ARMY_CONFIRM
+18:39:22.521,2,Search budget reserved: 2/8 (Find)
+18:39:22.932,2,Màn hình: HOME
+18:39:23.051,2,Màn hình: ARMY_CONFIRM
+18:39:23.428,2,Màn hình: SEARCHING
+18:39:24.681,2,Màn hình: OPPONENT_FOUND
+18:39:24.983,2,"[SEARCH] Opponent 02/8 frame=594 loot={'gold': 1217990, 'elixir': 497725, 'dark': 4546} ocr_ms=9.892 load_ms=2266.0 retries=2 status=VERIFIED decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:39:32.793,2,Màn hình: IN_BATTLE
+18:39:32.801,2,"Verified edragon slot=1 x9 -> x8 at (105, 295)"
+18:39:33.327,2,"Verified edragon slot=1 x8 -> x7 at (147, 261)"
+18:39:33.819,2,"Verified edragon slot=1 x7 -> x6 at (160, 225)"
+18:39:34.396,2,"Verified edragon slot=1 x6 -> x5 at (194, 200)"
+18:39:34.899,2,"Verified edragon slot=1 x5 -> x4 at (226, 179)"
+18:39:35.383,2,"Verified edragon slot=1 x4 -> x3 at (105, 295)"
+18:39:35.898,2,"Verified edragon slot=1 x3 -> x2 at (147, 261)"
+18:39:36.390,2,"Verified edragon slot=1 x2 -> x1 at (160, 225)"
+18:39:36.895,2,"Verified edragon slot=1 x1 -> x0 at (194, 200)"
+18:39:37.965,2,"Verified balloon slot=2 x3 -> x2 at (226, 179)"
+18:39:38.432,2,"Verified balloon slot=2 x2 -> x1 at (105, 295)"
+18:39:39.060,2,"Verified balloon slot=2 x1 -> x0 at (147, 261)"
+18:39:40.470,2,"Verified deployed hero health bar: rc slot=3 at (160, 225)"
+18:39:41.813,2,"Verified deployed hero health bar: minion_prince slot=4 at (194, 200)"
+18:39:42.825,2,"Verified rage slot=5 x5 -> x4 at (156, 332)"
+18:39:43.396,2,"Verified rage slot=5 x4 -> x3 at (303, 190)"
+18:39:43.926,2,"Verified rage slot=5 x3 -> x2 at (236, 255)"
+18:39:44.459,2,"Verified rage slot=5 x2 -> x1 at (196, 293)"
+18:39:45.096,2,"Verified rage slot=5 x1 -> x0 at (263, 229)"
+18:39:46.290,2,"Verified freeze slot=6 x1 -> x0 at (302, 184)"
+18:39:46.585,2,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:40:18.554,2,Màn hình: BATTLE_RESULT
+18:40:19.046,2,Màn hình: BATTLE_RESULT
+18:40:20.491,2,Màn hình: HOME
+18:40:20.617,2,Hoàn thành trận số 2
+18:40:21.344,2,[HOME] Resources updated session=daf7862e frame=444237239812800
+18:40:21.953,2,Màn hình: ATTACK_MENU
+18:40:22.588,2,Màn hình: ARMY_CONFIRM
+18:40:22.714,3,Search budget reserved: 3/8 (Find)
+18:40:23.079,3,Màn hình: HOME
+18:40:23.573,3,Màn hình: SEARCHING
+18:40:24.839,3,Màn hình: OPPONENT_FOUND
+18:40:25.282,3,"[SEARCH] Opponent 03/8 frame=965 loot={'gold': 593541, 'elixir': 1451692, 'dark': 5873} ocr_ms=9.661 load_ms=2391.0 retries=3 status=VERIFIED decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:40:33.017,3,Màn hình: IN_BATTLE
+18:40:33.026,3,"Verified edragon slot=1 x9 -> x8 at (638, 169)"
+18:40:33.512,3,"Verified edragon slot=1 x8 -> x7 at (670, 191)"
+18:40:33.999,3,"Verified edragon slot=1 x7 -> x6 at (705, 216)"
+18:40:34.544,3,"Verified edragon slot=1 x6 -> x5 at (742, 247)"
+18:40:35.028,3,"Verified edragon slot=1 x5 -> x4 at (790, 283)"
+18:40:35.518,3,"Verified edragon slot=1 x4 -> x3 at (638, 169)"
+18:40:36.029,3,"Verified edragon slot=1 x3 -> x2 at (670, 191)"
+18:40:36.511,3,"Verified edragon slot=1 x2 -> x1 at (705, 216)"
+18:40:37.009,3,"Verified edragon slot=1 x1 -> x0 at (742, 247)"
+18:40:38.095,3,"Verified balloon slot=2 x3 -> x2 at (790, 283)"
+18:40:38.580,3,"Verified balloon slot=2 x2 -> x1 at (638, 169)"
+18:40:39.186,3,"Verified balloon slot=2 x1 -> x0 at (670, 191)"
+18:40:40.620,3,"Verified deployed hero health bar: rc slot=3 at (705, 216)"
+18:40:42.004,3,"Verified deployed hero health bar: minion_prince slot=4 at (742, 247)"
+18:40:43.017,3,"Verified rage slot=5 x5 -> x4 at (555, 184)"
+18:40:43.491,3,"Verified rage slot=5 x4 -> x3 at (735, 318)"
+18:40:44.017,3,"Verified rage slot=5 x3 -> x2 at (638, 246)"
+18:40:44.506,3,"Verified rage slot=5 x2 -> x1 at (680, 277)"
+18:40:45.111,3,"Verified rage slot=5 x1 -> x0 at (597, 215)"
+18:40:46.225,3,"Verified freeze slot=6 x1 -> x0 at (551, 314)"
+18:40:46.523,3,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:41:01.280,3,Màn hình: POPUP
+18:41:03.456,3,"Đã gửi lựa chọn thưởng tại (661, 347), đang xác minh popup đóng."
+18:41:03.885,3,Màn hình: IN_BATTLE
+18:41:06.135,3,"Verified event_ice_hound slot=1 x2 -> x1 at (638, 169)"
+18:41:06.641,3,"Verified event_ice_hound slot=1 x1 -> x0 at (670, 191)"
+18:41:06.929,3,"Final Army verified: [(2, 'troops', 'balloon', 0), (5, 'spells', 'rage', 0), (6, 'spells', 'freeze', 0)]; unresolved=[]"
+18:41:30.268,3,Màn hình: BATTLE_RESULT
+18:41:30.779,3,Màn hình: BATTLE_RESULT
+18:41:32.201,3,Màn hình: HOME
+18:41:32.318,3,Hoàn thành trận số 3
+18:41:33.061,3,[HOME] Resources updated session=daf7862e frame=444308956638500
+18:41:33.680,3,Màn hình: ATTACK_MENU
+18:41:34.293,3,Màn hình: ARMY_CONFIRM
+18:41:34.420,4,Search budget reserved: 4/8 (Find)
+18:41:34.813,4,Màn hình: HOME
+18:41:35.301,4,Màn hình: SEARCHING
+18:41:36.550,4,Màn hình: OPPONENT_FOUND
+18:41:36.978,4,"[SEARCH] Opponent 04/8 frame=1422 loot={'gold': 162314, 'elixir': 85048, 'dark': 7041} ocr_ms=9.008 load_ms=2391.0 retries=4 status=VERIFIED decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:41:45.032,4,Màn hình: IN_BATTLE
+18:41:45.041,4,"Verified edragon slot=1 x9 -> x8 at (122, 255)"
+18:41:45.562,4,"Verified edragon slot=1 x8 -> x7 at (163, 227)"
+18:41:46.050,4,"Verified edragon slot=1 x7 -> x6 at (193, 201)"
+18:41:46.517,4,"Verified edragon slot=1 x6 -> x5 at (225, 180)"
+18:41:47.032,4,"Verified edragon slot=1 x5 -> x4 at (122, 255)"
+18:41:47.516,4,"Verified edragon slot=1 x4 -> x3 at (163, 227)"
+18:41:48.038,4,"Verified edragon slot=1 x3 -> x2 at (193, 201)"
+18:41:48.535,4,"Verified edragon slot=1 x2 -> x1 at (225, 180)"
+18:41:49.149,4,"Verified edragon slot=1 x1 -> x0 at (122, 255)"
+18:41:50.166,4,"Verified balloon slot=2 x3 -> x2 at (163, 227)"
+18:41:50.636,4,"Verified balloon slot=2 x2 -> x1 at (193, 201)"
+18:41:51.240,4,"Verified balloon slot=2 x1 -> x0 at (225, 180)"
+18:41:52.713,4,"Verified deployed hero health bar: rc slot=3 at (122, 255)"
+18:41:54.073,4,"Verified deployed hero health bar: minion_prince slot=4 at (163, 227)"
+18:41:55.045,4,"Verified rage slot=5 x5 -> x4 at (169, 295)"
+18:41:55.519,4,"Verified rage slot=5 x4 -> x3 at (302, 198)"
+18:41:56.024,4,"Verified rage slot=5 x3 -> x2 at (228, 252)"
+18:41:56.524,4,"Verified rage slot=5 x2 -> x1 at (272, 220)"
+18:41:57.155,4,"Verified rage slot=5 x1 -> x0 at (199, 273)"
+18:41:58.307,4,"Verified freeze slot=6 x1 -> x0 at (350, 208)"
+18:41:58.592,4,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:42:09.214,4,Màn hình: POPUP
+18:42:11.303,4,"Đã gửi lựa chọn thưởng tại (665, 347), đang xác minh popup đóng."
+18:42:11.957,4,Màn hình: IN_BATTLE
+18:42:14.423,4,"Verified event_yeti slot=1 x3 -> x2 at (122, 255)"
+18:42:14.953,4,"Verified event_yeti slot=1 x2 -> x1 at (163, 227)"
+18:42:15.444,4,"Verified event_yeti slot=1 x1 -> x0 at (193, 201)"
+18:42:15.753,4,"Final Army verified: [(0, 'troops', 'event_yeti', 0), (2, 'troops', 'balloon', 0), (5, 'spells', 'rage', 0), (6, 'spells', 'freeze', 0)]; unresolved=[]"
+18:43:10.075,4,Màn hình: BATTLE_RESULT
+18:43:10.572,4,Màn hình: BATTLE_RESULT
+18:43:11.974,4,Màn hình: HOME
+18:43:12.112,4,Hoàn thành trận số 4
+18:43:12.854,4,[HOME] Resources updated session=daf7862e frame=444408753763900
+18:43:13.469,4,Màn hình: ATTACK_MENU
+18:43:14.060,4,Màn hình: ARMY_CONFIRM
+18:43:14.189,5,Search budget reserved: 5/8 (Find)
+18:43:14.557,5,Màn hình: HOME
+18:43:15.050,5,Màn hình: SEARCHING
+18:43:16.816,5,Màn hình: OPPONENT_FOUND
+18:43:17.119,5,"[SEARCH] Opponent 05/8 frame=2101 loot={'gold': None, 'elixir': 1813882, 'dark': 4754} ocr_ms=11.358 load_ms=2750.0 retries=5 status=UNREADABLE decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:43:24.857,5,Màn hình: IN_BATTLE
+18:43:24.866,5,"Verified edragon slot=1 x9 -> x8 at (107, 432)"
+18:43:25.356,5,"Verified edragon slot=1 x8 -> x7 at (144, 463)"
+18:43:25.884,5,"Verified edragon slot=1 x7 -> x6 at (170, 494)"
+18:43:26.375,5,"Verified edragon slot=1 x6 -> x5 at (204, 517)"
+18:43:26.862,5,"Verified edragon slot=1 x5 -> x4 at (107, 432)"
+18:43:27.370,5,"Verified edragon slot=1 x4 -> x3 at (144, 463)"
+18:43:27.841,5,"Verified edragon slot=1 x3 -> x2 at (170, 494)"
+18:43:28.349,5,"Verified edragon slot=1 x2 -> x1 at (204, 517)"
+18:43:29.000,5,"Verified edragon slot=1 x1 -> x0 at (107, 432)"
+18:43:29.965,5,"Verified balloon slot=2 x3 -> x2 at (144, 463)"
+18:43:30.481,5,"Verified balloon slot=2 x2 -> x1 at (170, 494)"
+18:43:31.090,5,"Verified balloon slot=2 x1 -> x0 at (204, 517)"
+18:43:32.459,5,"Verified deployed hero health bar: rc slot=3 at (107, 432)"
+18:43:33.852,5,"Verified deployed hero health bar: minion_prince slot=4 at (144, 463)"
+18:43:34.841,5,"Verified rage slot=5 x5 -> x4 at (158, 389)"
+18:43:35.332,5,"Verified rage slot=5 x4 -> x3 at (283, 498)"
+18:43:35.831,5,"Verified rage slot=5 x3 -> x2 at (227, 450)"
+18:43:36.324,5,"Verified rage slot=5 x2 -> x1 at (186, 413)"
+18:43:36.925,5,"Verified rage slot=5 x1 -> x0 at (255, 474)"
+18:43:38.088,5,"Verified freeze slot=6 x1 -> x0 at (278, 328)"
+18:43:38.377,5,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:43:46.583,5,Màn hình: POPUP
+18:43:48.698,5,"Đã gửi lựa chọn thưởng tại (661, 347), đang xác minh popup đóng."
+18:43:49.225,5,Màn hình: IN_BATTLE
+18:43:51.642,5,"Verified event_ice_hound slot=1 x2 -> x1 at (107, 432)"
+18:43:52.105,5,"Verified event_ice_hound slot=1 x1 -> x0 at (144, 463)"
+18:43:52.387,5,"Final Army verified: [(2, 'troops', 'balloon', 0), (5, 'spells', 'rage', 0), (6, 'spells', 'freeze', 0)]; unresolved=[]"
+18:44:28.626,5,Màn hình: BATTLE_RESULT
+18:44:29.141,5,Màn hình: BATTLE_RESULT
+18:44:30.666,5,Màn hình: HOME
+18:44:30.790,5,Hoàn thành trận số 5
+18:44:31.523,5,[HOME] Resources updated session=daf7862e frame=444487421602300
+18:44:32.180,5,Màn hình: ATTACK_MENU
+18:44:32.815,5,Màn hình: ARMY_CONFIRM
+18:44:32.942,6,Search budget reserved: 6/8 (Find)
+18:44:33.309,6,Màn hình: HOME
+18:44:33.796,6,Màn hình: SEARCHING
+18:44:35.221,6,Màn hình: OPPONENT_FOUND
+18:44:35.537,6,"[SEARCH] Opponent 06/8 frame=2612 loot={'gold': None, 'elixir': 1538260, 'dark': 9763} ocr_ms=10.789 load_ms=2407.0 retries=6 status=UNREADABLE decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:44:43.391,6,Màn hình: IN_BATTLE
+18:44:43.400,6,"Verified edragon slot=1 x9 -> x8 at (655, 523)"
+18:44:43.881,6,"Verified edragon slot=1 x8 -> x7 at (675, 492)"
+18:44:44.402,6,"Verified edragon slot=1 x7 -> x6 at (728, 475)"
+18:44:44.890,6,"Verified edragon slot=1 x6 -> x5 at (771, 443)"
+18:44:45.432,6,"Verified edragon slot=1 x5 -> x4 at (655, 523)"
+18:44:45.952,6,"Verified edragon slot=1 x4 -> x3 at (675, 492)"
+18:44:46.462,6,"Verified edragon slot=1 x3 -> x2 at (728, 475)"
+18:44:46.987,6,"Verified edragon slot=1 x2 -> x1 at (771, 443)"
+18:44:47.633,6,"Verified edragon slot=1 x1 -> x0 at (655, 523)"
+18:44:48.724,6,"Verified balloon slot=2 x3 -> x2 at (675, 492)"
+18:44:49.224,6,"Verified balloon slot=2 x2 -> x1 at (728, 475)"
+18:44:49.849,6,"Verified balloon slot=2 x1 -> x0 at (771, 443)"
+18:44:51.429,6,"Verified deployed hero health bar: rc slot=3 at (655, 523)"
+18:44:52.903,6,"Verified deployed hero health bar: minion_prince slot=4 at (675, 492)"
+18:44:53.894,6,"Verified rage slot=5 x5 -> x4 at (573, 502)"
+18:44:54.408,6,"Verified rage slot=5 x4 -> x3 at (718, 402)"
+18:44:54.901,6,"Verified rage slot=5 x3 -> x2 at (646, 452)"
+18:44:55.457,6,"Verified rage slot=5 x2 -> x1 at (602, 482)"
+18:44:56.096,6,"Verified rage slot=5 x1 -> x0 at (675, 432)"
+18:44:57.295,6,"Verified freeze slot=6 x1 -> x0 at (518, 328)"
+18:44:57.612,6,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:45:15.672,6,Màn hình: POPUP
+18:45:17.852,6,"Đã gửi lựa chọn thưởng tại (662, 346), đang xác minh popup đóng."
+18:45:18.245,6,Màn hình: IN_BATTLE
+18:45:20.817,6,"Verified event_ramrider slot=1 x7 -> x6 at (655, 523)"
+18:45:21.332,6,"Verified event_ramrider slot=1 x6 -> x5 at (675, 492)"
+18:45:21.834,6,"Verified event_ramrider slot=1 x5 -> x4 at (728, 475)"
+18:45:22.428,6,"Verified event_ramrider slot=1 x4 -> x3 at (771, 443)"
+18:45:23.047,6,"Verified event_ramrider slot=1 x3 -> x2 at (655, 523)"
+18:45:23.578,6,"Verified event_ramrider slot=1 x2 -> x1 at (675, 492)"
+18:45:24.086,6,"Verified event_ramrider slot=1 x1 -> x0 at (728, 475)"
+18:45:24.385,6,"Final Army verified: [(0, 'troops', 'event_ramrider', 0), (2, 'troops', 'balloon', 0), (5, 'spells', 'rage', 0), (6, 'spells', 'freeze', 0)]; unresolved=[]"
+18:45:50.147,6,Màn hình: BATTLE_RESULT
+18:45:50.608,6,Màn hình: BATTLE_RESULT
+18:45:52.136,6,Màn hình: HOME
+18:45:52.263,6,Hoàn thành trận số 6
+18:45:53.016,6,[HOME] Resources updated session=daf7862e frame=444568906212700
+18:45:53.648,6,Màn hình: ATTACK_MENU
+18:45:54.316,6,Màn hình: ARMY_CONFIRM
+18:45:54.429,7,Search budget reserved: 7/8 (Find)
+18:45:54.817,7,Màn hình: HOME
+18:45:56.226,7,Màn hình: OPPONENT_FOUND
+18:45:56.531,7,"[SEARCH] Opponent 07/8 frame=3124 loot={'gold': None, 'elixir': 1213838, 'dark': 12811} ocr_ms=10.719 load_ms=1937.0 retries=7 status=UNREADABLE decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:46:04.613,7,Màn hình: IN_BATTLE
+18:46:04.621,7,"Verified edragon slot=1 x9 -> x8 at (650, 176)"
+18:46:05.099,7,"Verified edragon slot=1 x8 -> x7 at (684, 199)"
+18:46:05.601,7,"Verified edragon slot=1 x7 -> x6 at (719, 226)"
+18:46:06.129,7,"Verified edragon slot=1 x6 -> x5 at (762, 257)"
+18:46:06.639,7,"Verified edragon slot=1 x5 -> x4 at (810, 296)"
+18:46:07.129,7,"Verified edragon slot=1 x4 -> x3 at (650, 176)"
+18:46:07.612,7,"Verified edragon slot=1 x3 -> x2 at (684, 199)"
+18:46:08.104,7,"Verified edragon slot=1 x2 -> x1 at (719, 226)"
+18:46:08.602,7,"Verified edragon slot=1 x1 -> x0 at (762, 257)"
+18:46:09.638,7,"Verified balloon slot=2 x3 -> x2 at (810, 296)"
+18:46:10.124,7,"Verified balloon slot=2 x2 -> x1 at (650, 176)"
+18:46:10.712,7,"Verified balloon slot=2 x1 -> x0 at (684, 199)"
+18:46:12.250,7,"Verified deployed hero health bar: rc slot=3 at (719, 226)"
+18:46:13.673,7,"Verified deployed hero health bar: minion_prince slot=4 at (762, 257)"
+18:46:14.710,7,"Verified rage slot=5 x5 -> x4 at (563, 192)"
+18:46:15.225,7,"Verified rage slot=5 x4 -> x3 at (752, 333)"
+18:46:15.733,7,"Verified rage slot=5 x3 -> x2 at (650, 257)"
+18:46:16.192,7,"Verified rage slot=5 x2 -> x1 at (694, 290)"
+18:46:16.711,7,"Verified rage slot=5 x1 -> x0 at (607, 224)"
+18:46:17.827,7,"Verified freeze slot=6 x1 -> x0 at (680, 313)"
+18:46:18.119,7,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:46:29.039,7,Màn hình: POPUP
+18:46:31.181,7,"Đã gửi lựa chọn thưởng tại (662, 346), đang xác minh popup đóng."
+18:46:31.708,7,Màn hình: IN_BATTLE
+18:46:34.159,7,"Verified event_ramrider slot=1 x5 -> x4 at (650, 176)"
+18:46:34.680,7,"Verified event_ramrider slot=1 x4 -> x3 at (684, 199)"
+18:46:35.184,7,"Verified event_ramrider slot=1 x3 -> x2 at (719, 226)"
+18:46:35.709,7,"Verified event_ramrider slot=1 x2 -> x1 at (762, 257)"
+18:46:36.261,7,"Verified event_ramrider slot=1 x1 -> x0 at (810, 296)"
+18:46:36.560,7,"Final Army verified: [(0, 'troops', 'event_ramrider', 0), (2, 'troops', 'balloon', 0), (5, 'spells', 'rage', 0), (6, 'spells', 'freeze', 0)]; unresolved=[]"
+18:47:13.426,7,Màn hình: BATTLE_RESULT
+18:47:13.958,7,Màn hình: BATTLE_RESULT
+18:47:15.373,7,Màn hình: HOME
+18:47:15.508,7,Hoàn thành trận số 7
+18:47:16.226,7,[HOME] Resources updated session=daf7862e frame=444652125832900
+18:47:16.868,7,Màn hình: ATTACK_MENU
+18:47:17.505,7,Màn hình: ARMY_CONFIRM
+18:47:17.632,8,Search budget reserved: 8/8 (Find)
+18:47:18.004,8,Màn hình: HOME
+18:47:18.499,8,Màn hình: SEARCHING
+18:47:19.517,8,Màn hình: OPPONENT_FOUND
+18:47:19.830,8,"[SEARCH] Opponent 08/8 frame=3662 loot={'gold': 482539, 'elixir': 890345, 'dark': 4531} ocr_ms=9.651 load_ms=2015.0 retries=8 status=VERIFIED decision=ACCEPT mode=or min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+18:47:28.019,8,Màn hình: IN_BATTLE
+18:47:28.029,8,"Verified edragon slot=1 x9 -> x8 at (115, 265)"
+18:47:28.533,8,"Verified edragon slot=1 x8 -> x7 at (152, 234)"
+18:47:29.065,8,"Verified edragon slot=1 x7 -> x6 at (187, 208)"
+18:47:29.574,8,"Verified edragon slot=1 x6 -> x5 at (219, 186)"
+18:47:30.085,8,"Verified edragon slot=1 x5 -> x4 at (246, 163)"
+18:47:30.614,8,"Verified edragon slot=1 x4 -> x3 at (115, 265)"
+18:47:31.162,8,"Verified edragon slot=1 x3 -> x2 at (152, 234)"
+18:47:31.641,8,"Verified edragon slot=1 x2 -> x1 at (187, 208)"
+18:47:32.255,8,"Verified edragon slot=1 x1 -> x0 at (219, 186)"
+18:47:33.282,8,"Verified balloon slot=2 x3 -> x2 at (246, 163)"
+18:47:33.790,8,"Verified balloon slot=2 x2 -> x1 at (115, 265)"
+18:47:34.337,8,"Verified balloon slot=2 x1 -> x0 at (152, 234)"
+18:47:35.736,8,"Verified deployed hero health bar: rc slot=3 at (187, 208)"
+18:47:37.131,8,"Verified deployed hero health bar: minion_prince slot=4 at (219, 186)"
+18:47:38.121,8,"Verified rage slot=5 x5 -> x4 at (161, 309)"
+18:47:38.642,8,"Verified rage slot=5 x4 -> x3 at (321, 185)"
+18:47:39.147,8,"Verified rage slot=5 x3 -> x2 at (234, 253)"
+18:47:39.637,8,"Verified rage slot=5 x2 -> x1 at (278, 219)"
+18:47:40.262,8,"Verified rage slot=5 x1 -> x0 at (190, 287)"
+18:47:41.460,8,"Verified freeze slot=6 x1 -> x0 at (302, 184)"
+18:47:41.748,8,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:47:50.109,8,Màn hình: POPUP
+18:47:52.243,8,"Đã gửi lựa chọn thưởng tại (201, 414), đang xác minh popup đóng."
+18:47:52.641,8,Màn hình: IN_BATTLE
+18:47:53.065,8,"Final Army verified: [(0, 'troops', 'edragon', 0), (1, 'troops', 'balloon', 0), (4, 'spells', 'rage', 0), (5, 'spells', 'freeze', 0)]; unresolved=[]"
+18:48:30.491,8,Màn hình: BATTLE_RESULT
+18:48:31.009,8,Màn hình: BATTLE_RESULT
+18:48:32.421,8,Màn hình: HOME
+18:48:32.560,8,Hoàn thành trận số 8
+18:48:33.292,8,[HOME] Resources updated session=daf7862e frame=444729187972500

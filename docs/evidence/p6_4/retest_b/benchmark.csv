@@ -1,0 +1,6 @@
+stage,count,mean_ms,p50_ms,p95_ms,max_ms,p6_3_p50_ms,p6_3_p95_ms
+"Capture, opponent frames",13,5.969,6.217,10.134,10.255,4.556,8.236
+"Screen Detection, opponent frames",13,28.85,24.631,39.894,41.905,32.35,59.087
+"OCR total, verdict samples",2,12.465,12.465,12.968,13.024,14.576,40.779
+Game load to first eligible OCR,2,2805.0,2805.0,2952.6,2969.0,,
+Opponent Found to verdict,2,504.0,504.0,559.8,566.0,,

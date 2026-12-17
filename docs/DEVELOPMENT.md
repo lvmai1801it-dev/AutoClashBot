@@ -9,11 +9,11 @@
 | Kết nối, mất HWND | [`device/memu.py`](../device/memu.py) `Device.check()`, `list_instances()`; [`device/window.py`](../device/window.py) `Windows.resolve()`, `Windows.validate()` |
 | Chụp ảnh | [`device/capture.py`](../device/capture.py) `Capture.prepare()`, `grab()`, `close()`; điểm bắt `EmptyFrameError` ở `main.py` |
 | Input MEmu | [`device/input.py`](../device/input.py) `GuestInput.click()`, `zoom_out()`, `_guest()`; giữ callback hủy và kiểm tra capture |
-| OCR glyph/ROI | [`vision/OCR_Clash_Bot.py`](../vision/OCR_Clash_Bot.py) `AutoItOcr.read()`, `profile()`; [`vision/ocr_regions.py`](../vision/ocr_regions.py) `read_region()`; [`assets/OcrSamples/`](../assets/OcrSamples) |
+| OCR glyph/ROI | [`vision/OCR_Clash_Bot.py`](../vision/OCR_Clash_Bot.py) `AutoItOcr.read()`, `profile()`; [`vision/ocr_regions.py`](../vision/ocr_regions.py) `read_builders()`, `read_lab_builder()`; [`assets/OcrSamples/`](../assets/OcrSamples) |
 | OCR tài nguyên HOME, popup Max | [`features/storage.py`](../features/storage.py) `StorageScan.step()`; [`vision/screen.py`](../vision/screen.py) `Screen.home_resources()`, `storage_popups()`, `storage_capacity()`; `Session.resources` lưu số theo phiên |
-| OCR đối thủ / Next an toàn | [`features/attack.py`](../features/attack.py) `Attack._search()`, `_next()`; [`vision/screen.py`](../vision/screen.py) `scout_buttons()`, `scout_clear()`, `scout_next_cost_is_gold()`, `enemy_loot_rois()`, `scout_evidence()` |
+| OCR đối thủ / Next an toàn | [`features/search.py`](../features/search.py) `search_step()`, `next_opponent()`, `check_loot()`; [`vision/scout.py`](../vision/scout.py), [`vision/resources.py`](../vision/resources.py) và [`vision/evidence.py`](../vision/evidence.py) |
 | Nhận diện cảnh | [`vision/screen.py`](../vision/screen.py) `Screen.read()`, `locate()`, `MARKS`; xác nhận trên frame thực tế có đủ các mốc UI |
-| Hero / số lượng thẻ | `Screen.deck()`, `hero_health()`, `troop_count()`, `remaining_cards()`; [`features/deploy.py`](../features/deploy.py) `deploy_card()`, `scan_army()` |
+| Hero / số lượng thẻ | [`vision/army.py`](../vision/army.py) `deck()`, `hero_health()`, `troop_count()`, `remaining_cards()`; [`features/deploy.py`](../features/deploy.py) `deploy_card()`, `scan_army()` |
 | Điểm Rage | [`vision/deployment.py`](../vision/deployment.py) `plan_deployment()`, `rage_line()`, `spread_spell_point()`; đối chiếu mặt nạ và điểm thực tế |
 | Quà/quân sự kiện | [`features/reward.py`](../features/reward.py) `handle_reward()`, `confirm_event_troop()`; `Screen.reward_target()`, `event_slots()` |
 | Timeout/hồi phục ở trận | [`features/attack.py`](../features/attack.py) `Attack.step()`, `_wait_for_action()`, `_wait_for_battle_screen()` |
@@ -41,3 +41,7 @@
 - Để điều tra lỗi, xem dòng log quanh chuyển cảnh và hành động đang chờ xác minh; so crop trước/sau, số OCR, HWND, thời điểm và commit đã chạy. Giữ ảnh lỗi thật để replay; kết quả replay không thay kiểm thử thật. Khi đo hiệu năng, ghi cỡ mẫu, median/P95/max và điều kiện foreground/background.
 - Các bài test Python cũ trong [`tests/`](../tests) là di sản kỹ thuật; không dựa vào chúng để nghiệm thu tính năng mới và không tạo thêm mock. Nghiệm thu liên quan tới input cần kiểm tra không chiếm chuột hoặc ép focus và ghi riêng phần chưa quan sát.
 - Báo cáo/ảnh an toàn đặt cùng [`docs/evidence/`](evidence). Chỉ commit crop cần thiết, frame quyết định đã che HUD danh tính và CSV đã bỏ dữ liệu không liên quan; không commit file model, ảnh desktop, ảnh game chưa che, log thô hoặc dữ liệu tài khoản.
+
+### Kiểm tra khôi phục cửa sổ trên MEmu thật
+
+Dùng chế độ attack với giới hạn 0 trước khi chạy Find/Next. Kiểm tra ba trường hợp thu nhỏ: trước Start, đang chạy ở HOME, và khi PAUSED. Sau khôi phục phải có frame mới 860×732, foreground khác MEmu, không giữ chuột, không restart. Giữ cùng Session, xác minh HOME → Battle Menu → Back, rồi Stop/Quit. Không thay các kiểm tra này bằng replay ảnh.

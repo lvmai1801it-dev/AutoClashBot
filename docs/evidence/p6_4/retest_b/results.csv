@@ -1,0 +1,3 @@
+attempt,action,opponent,ocr_status,decision,gold_ocr,elixir_ocr,dark_ocr,gold_visual,elixir_visual,dark_visual,ocr_ms,load_ms,ocr_retries,attacked,battle_result,counts_by_slot,heroes_verified,rage_points,reward_clicks,latest_final_scan_zero,battle_started,result_seen,home_verified,recovered_selected_slots
+1,Find,1,VERIFIED,REJECT,413366,681085,1713,413366,681085,1713,13.024,2969.0,1,False,SKIPPED,,,,0,False,,,,
+2,Next,2,VERIFIED,REJECT,551020,468703,1230,551020,468703,1230,11.906,2641.0,1,False,SKIPPED,,,,0,False,,,,

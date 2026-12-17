@@ -5,7 +5,7 @@ Công cụ Python cá nhân cho Clash of Clans trên MEmu: chụp vùng game, qu
 ## Cài đặt
 
 - Windows 10/11, **Python 3.12 x64**, MEmu đang chạy Clash of Clans với giao diện tiếng Anh.
-- Vùng nội dung Android phải đúng **860×732**, không tính viền Windows. Không thu nhỏ MEmu; có thể để cửa sổ mất focus. Bot không đổi độ phân giải, không ép foreground hay chiếm chuột vật lý.
+- Vùng nội dung Android phải đúng **860×732**, không tính viền Windows. Có thể để cửa sổ mất focus hoặc bị che. Nếu cửa sổ đã ghim bị thu nhỏ, bot thử khôi phục ở nền và chỉ tiếp tục khi xác minh được khung hình mới. Bot không đổi độ phân giải, không ép foreground hay chiếm chuột vật lý.
 - Chạy bằng CMD hoặc terminal Windows. `run.bat` tạo `.venv` nếu chưa có; không tự cài thư viện.
 
 ```bat
@@ -54,8 +54,8 @@ Số 10 là ví dụ; thay cả index và giới hạn cho phù hợp. Bỏ `--a
 
 - **DebugLog**: thêm `--debug-log` để bật chi tiết trên console và `coc_core.log`. Kết quả HOME ghi một lần mỗi lượt đọc: số hiện tại / Max, phần trăm khi đủ dữ liệu và `N/A` khi chưa xác minh. **DebugLogImg**: chỉ bật khi có `--evidence-dir <thư mục>`; lưu crop HUD, ROI và bảng Max. Giữ dữ liệu thô riêng tư.
 - **Không thấy MEmu / sai index**: kiểm tra game đã mở và giá trị từ `memuc listvms`.
-- **Sai kích thước / ảnh đen**: xác nhận client game là 860×732, MEmu không bị thu nhỏ và game hiển thị bình thường. Không cố tiếp tục bằng frame cũ.
+- **Sai kích thước / ảnh đen**: xác nhận client game là 860×732. Nếu khôi phục nền không trả ảnh mới trong thời hạn, bot dừng gửi lệnh thay vì dùng frame cũ.
 - **OCR chưa xác minh hoặc popup lạ**: kiểm tra màn hình và log, không bấm đoán. Chạy lại tại HOME sau khi tình trạng đã rõ.
 - **Thiếu module**: chạy pip từ đúng `.venv` Python 3.12 x64. Với Battle, kiểm tra đường dẫn ONNX riêng.
 
-Đọc thêm: [Kiến trúc](docs/ARCHITECTURE.md), [Hướng dẫn sửa code](docs/DEVELOPMENT.md), [Lịch sử và bằng chứng](docs/CHANGELOG.md).
+Mã nhận diện tách theo nhóm màn hình, thanh quân, tài nguyên, trinh sát và ảnh bằng chứng. Mỗi phiên chỉ dùng một bộ template, OCR và frame hiện tại. Đọc thêm: [Kiến trúc](docs/ARCHITECTURE.md), [Hướng dẫn sửa code](docs/DEVELOPMENT.md), [Lịch sử và bằng chứng](docs/CHANGELOG.md).

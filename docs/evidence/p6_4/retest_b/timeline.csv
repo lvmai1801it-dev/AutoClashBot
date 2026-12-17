@@ -1,0 +1,21 @@
+time_local,attempt,event
+18:48:40.994,0,Màn hình: HOME
+18:48:45.208,0,[HOME] Resources updated session=98254ab0 frame=444741093334200
+18:48:46.004,0,Màn hình: ATTACK_MENU
+18:48:46.737,0,Màn hình: ARMY_CONFIRM
+18:48:46.859,1,Search budget reserved: 1/2 (Find)
+18:48:47.307,1,Màn hình: HOME
+18:48:47.806,1,Màn hình: SEARCHING
+18:48:49.567,1,Màn hình: OPPONENT_FOUND
+18:48:50.009,1,"[SEARCH] Opponent 01/2 frame=49 loot={'gold': 413366, 'elixir': 681085, 'dark': 1713} ocr_ms=13.024 load_ms=2969.0 retries=1 status=VERIFIED decision=REJECT mode=or min={'gold': 0, 'elixir': 0, 'dark': 500000}"
+18:48:50.009,2,Search budget reserved: 2/2 (Next)
+18:48:50.342,2,Search Next | frame 49
+18:48:50.896,2,Màn hình: SEARCHING
+18:48:52.200,2,Màn hình: OPPONENT_FOUND
+18:48:52.463,2,Đã xác nhận Search Next trên frame 66
+18:48:52.766,2,"[SEARCH] Opponent 02/2 frame=68 loot={'gold': 551020, 'elixir': 468703, 'dark': 1230} ocr_ms=11.906 load_ms=2641.0 retries=1 status=VERIFIED decision=REJECT mode=or min={'gold': 0, 'elixir': 0, 'dark': 500000}"
+18:48:53.119,2,Search End Battle | frame 68
+18:48:54.664,2,Màn hình: HOME
+18:48:54.664,2,Đã xác nhận Search End Battle trên frame 81
+18:48:55.413,2,[HOME] Resources updated session=98254ab0 frame=444751308401900
+18:48:55.414,2,[SEARCH] HOME searches_started=2 opponents_seen=2 ocr_verified=2 ocr_unreadable=0 deployment=0 ocr_result=VERIFIED
