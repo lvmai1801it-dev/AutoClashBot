@@ -1,8 +1,0 @@
-metric,samples,median_ms,p95_ms,max_ms
-Planning prep,3,27.07,88.85,88.85
-ONNX inference,3,2294.65,3562.94,3562.94
-Collector detection,3,3356.05,4687.97,4687.97
-Total deployment planning,3,5641.27,8425.36,8425.36
-AttackBar,51,65.48,272.79,299.55
-Battle state recovery,17,1016.0,1312.0,1312.0
-Find to verified HOME,2,135857.5,197181.0,197181.0

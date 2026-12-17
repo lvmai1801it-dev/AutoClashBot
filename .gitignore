@@ -2,3 +2,6 @@
 __pycache__/
 *.py[cod]
 coc_core.log*
+/debug_images/
+/logs/
+/docs/evidence/

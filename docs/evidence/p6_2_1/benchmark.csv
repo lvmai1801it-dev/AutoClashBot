@@ -1,8 +1,0 @@
-metric,samples,median_ms,p95_ms,max_ms,p6_2_median_ms
-capture_ms,10,3.218,5.186,5.557,4.158
-screen_detection_ms,10,26.159,36.425,37.379,23.604
-loot_total_ms,10,11.59,18.615,19.106,11.774
-gold_ocr_ms,10,4.344,6.441,6.56,3.46
-elixir_ocr_ms,10,3.378,6.99,7.827,3.566
-dark_ocr_ms,10,2.495,4.854,5.587,3.074
-next_to_clear_hud_ms,9,5984.0,6481.2,6500.0,3391.0
