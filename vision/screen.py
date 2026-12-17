@@ -35,7 +35,7 @@ MARKS = {
     "next": (706, 548, 846, 589), "scout": (372, 9, 487, 28),
     "battle": (380, 9, 486, 28),
     "battle_timer_compact": (385, 10, 475, 27), "battle_damage": (720, 565, 846, 590),
-    "battle_surrender": (13, 537, 126, 580),
+    "battle_surrender": (13, 537, 126, 606),
     "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
     "star_bonus_title": (239, 174, 625, 208), "star_bonus_claim": (352, 512, 508, 568),
     "chest_taps": (377, 511, 494, 544), "chest_skip": (783, 550, 824, 570),
@@ -298,13 +298,25 @@ class Screen:
         log.info("AttackBar ms=%.2f", (perf_counter()-began)*1000)
         return sorted(cards,key=lambda c:("troops","heroes","spells","unknown").index(c[1]))
 
+    def deployed_portrait(self, i):
+        x = CARD_X[i]
+        return self.gray[651:700, x-25:x+25].copy()
+
     def remaining_cards(self, verified_heroes, verified_hero_slots=()):
+        deck = self.deck(allow_empty=True)
+        recognized = {name for _,role,name in deck if role == "heroes"}
+        unknown = [i for i,role,_ in deck if role == "unknown" and i not in verified_hero_slots]
+        # The health bar disappears when the Hero dies. Rematch the portrait
+        # verified earlier in this battle only if the identity and slot are unique.
+        matches = [i for hero,art in verified_heroes.items() if art is not None and hero not in recognized
+                   if len(hits := [i for i in unknown if self._portrait(i,art) >= .85]) == 1
+                   for i in hits]
         cards = []
-        for i,role,name in self.deck(allow_empty=True):
+        for i,role,name in deck:
             if role == "unknown":
                 # Reward insertion can move an already-deployed portrait.
                 # Require both its live health bar and previously verified identity.
-                if i in verified_hero_slots or (self.hero_health(i) and any(
+                if i in verified_hero_slots or matches.count(i) == 1 or (self.hero_health(i) and any(
                     self._portrait(i,art) >= .79 for hero in verified_heroes
                     for _,art in self._unit_art("heroes",hero)
                 )):

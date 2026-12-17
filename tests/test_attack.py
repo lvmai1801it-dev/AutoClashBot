@@ -817,7 +817,7 @@ class P53AttackBarReplayTests(unittest.TestCase):
             screen.bgr=np.pad(bar,((629,5),(0,0),(0,0)))
             screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
             self.assertEqual(screen.troop_count(slot),count)
-            self.assertIn((slot,"troops","balloon",count),screen.remaining_cards(set()))
+            self.assertIn((slot,"troops","balloon",count),screen.remaining_cards({}))
         self.assertEqual(screen.troop_count(2),0)  # Dragon also has the compact x0.
 
     def test_shifted_deployed_warden_is_not_an_unknown_remaining_card(self):
@@ -829,8 +829,8 @@ class P53AttackBarReplayTests(unittest.TestCase):
         self.assertIsNotNone(bar)
         screen.bgr=np.pad(bar,((619,5),(0,0),(0,0)))
         screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
-        self.assertIn((5,"unknown","slot 6",None),screen.remaining_cards(set()))
-        cards=screen.remaining_cards({"warden","minion_prince"})
+        self.assertIn((5,"unknown","slot 6",None),screen.remaining_cards({}))
+        cards=screen.remaining_cards(dict.fromkeys(("warden","minion_prince")))
         self.assertIn((3,"troops","balloon",0),cards)
         self.assertTrue(all(card[3] == 0 for card in cards))
 
@@ -846,6 +846,43 @@ class P53AttackBarReplayTests(unittest.TestCase):
                 screen.evidence(1, "army_before", (0, 619, 860, 727))
         self.assertIn("Debug image unavailable", logs.output[0])
 
+    def test_verified_portrait_survives_dead_warden_and_slot_shift(self):
+        from pathlib import Path
+        import cv2
+        screen = Screen()
+        root = Path(__file__).resolve().parents[1]/"docs/evidence/p5_3_2"
+        for battle,slot,last in ((5,5,2789),(6,5,3416),(7,4,4565)):
+            with self.subTest(battle=battle):
+                folder = root/f"battle_{battle:02}"
+                def load(name):
+                    crop = cv2.imread(str(folder/name))
+                    self.assertIsNotNone(crop)
+                    screen.bgr = np.pad(crop, ((619,5),(0,0),(0,0)))
+                    screen.gray = cv2.cvtColor(screen.bgr, cv2.COLOR_BGR2GRAY)
+                load("hero_warden.png")
+                portrait = screen.deployed_portrait(4)
+                load(f"final_army_{last}.png")
+                self.assertFalse(screen.hero_health(slot))
+                self.assertIn((slot,"unknown",f"slot {slot+1}",None), screen.remaining_cards({}))
+                cards = screen.remaining_cards({"warden":portrait,"minion_prince":None})
+                self.assertTrue(cards)
+                self.assertTrue(all(count == 0 for _,_,_,count in cards), cards)
+                naive = screen.remaining_cards({"warden":portrait,"duke":portrait})
+                self.assertIn((slot,"unknown",f"slot {slot+1}",None), naive)
+
+    def test_live_battle_hud_surrender_text_can_shift_down(self):
+        from pathlib import Path
+        import cv2
+        screen = Screen()
+        folder = Path(__file__).resolve().parents[1]/"docs/evidence/p5_3_2/battle_08"
+        pixels = np.zeros((732,860,4), np.uint8)
+        pixels[520:730,:,:3] = cv2.imread(str(folder/"unknown_battle_hud.png"))
+        pixels[:64,340:510,:3] = cv2.imread(str(folder/"unknown_battle_timer.png"))
+        frame = SimpleNamespace(width=860, height=732, stride=3440, pixels=pixels)
+        self.assertEqual(screen.read(frame), "IN_BATTLE")
+        pixels[565:590,720:846,:3] = 0
+        self.assertEqual(screen.read(frame), "UNKNOWN")
+
     def test_live_ram_rider_x6_is_still_available_at_final_scan(self):
         from pathlib import Path
         import cv2
@@ -855,7 +892,7 @@ class P53AttackBarReplayTests(unittest.TestCase):
         self.assertIsNotNone(bar)
         screen.bgr=np.pad(bar,((629,5),(0,0),(0,0)))
         screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
-        self.assertIn((1,"troops","event_ramrider",6),screen.remaining_cards(set()))
+        self.assertIn((1,"troops","event_ramrider",6),screen.remaining_cards({}))
 
     def test_bright_map_under_empty_slots_is_not_an_unknown_card(self):
         from pathlib import Path

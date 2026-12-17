@@ -11,7 +11,6 @@ from vision.deployment import spread_spell_point
 
 log = logging.getLogger("coc.ATTACK")
 ARMY_BAR = (0, 619, 860, 727)
-ARMY_BAR = (0, 619, 860, 727)
 CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
 HOME_ACTIONS = {
     "HOME_EVENT_DISMISS": ((430, 535), "Dismiss home event announcement", ("HOME",)),
@@ -58,7 +57,7 @@ class Attack:
         self.retry_card = None
         self.army_scanned = False
         self.rescans = 0
-        self.verified_heroes = set()
+        self.verified_heroes = {}
         self.verified_hero_slots = set()
         self.unresolved_cards = set()
         self.hwnd = None
@@ -504,7 +503,7 @@ class Attack:
                 return False
             self.card += 1
             self.vision.evidence(self.started, f"hero_{name}", ARMY_BAR)
-            self.verified_heroes.add(name)
+            self.verified_heroes[name] = self.vision.deployed_portrait(i)
             self.verified_hero_slots.add(i)
             self.unresolved_cards.discard((role,name))
             log.info("Verified deployed hero health bar: %s slot=%d at %s",name,i+1,pt)
