@@ -11,6 +11,9 @@ from vision.deployment import spread_spell_point
 
 log = logging.getLogger("coc.ATTACK")
 ARMY_BAR = (0, 619, 860, 727)
+BATTLE_HUD = (0, 532, 860, 727)
+FIELD = (0, 105, 860, 542)
+BATTLE_LIMIT = 225
 CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
 HOME_ACTIONS = {
     "HOME_EVENT_DISMISS": ((430, 535), "Dismiss home event announcement", ("HOME",)),
@@ -67,7 +70,7 @@ class Attack:
         self.points = None
         self.card = self.drops = self.verified_troops = 0
         self.count_unread_since = None
-        self.engaged_at = None
+        self.engaged_at = self.recovering_at = None
 
     def fresh(self):
         # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
@@ -109,6 +112,25 @@ class Attack:
                 log.info("OCR tài nguyên làng: %s", self.vision.resources())
         if not self.controller or cancelled():
             return False
+        if self.engaged_at is not None:
+            if state in ("UNKNOWN", "LOADING", "SEARCHING"):
+                if self.pending:
+                    self.pending.can_retry = None
+                if self.recovering_at is None and tick-self.since >= .75:
+                    self.recovering_at = self.since
+                    self.vision.evidence(self.started, f"recovery_before_{frame.id}", BATTLE_HUD)
+                    log.info("Battle recovery: passively waiting for a verified screen.")
+                if tick-self.engaged_at >= BATTLE_LIMIT:
+                    self.vision.save_reward_stall("unknown-battle")
+                    raise RuntimeError("Battle recovery deadline expired; no input retry.")
+                return False
+            if state == "HOME" and not self.results:
+                # Find briefly shows HOME behind loading, but never confirms engagement.
+                if tick-self.since < .5:
+                    return False
+                self.pending = self.reward_wait = self.reward_troop = None
+                self.degraded = True
+                log.warning("Verified HOME without a battle result; recording a partial battle.")
         if state == "POPUP":
             self.selected_card = None
             if self.active and self.deck is not None and self.vision.popup == "reward":
@@ -158,6 +180,7 @@ class Attack:
             xy, troop = target
             self.reward_troop = troop if self.vision.popup == "reward" else None
             self.vision.evidence(self.started, f"reward_{frame.id}", (90, 220, 775, 533))
+            self.vision.evidence(self.started, f"reward_choice_{frame.id}", (90, 220, 775, 533), points=(xy,))
             self.reward_wait=tick
             self.reward_bar=self.vision.reward_progress()
             self.controller.click(*xy,cancelled=cancelled)
@@ -172,6 +195,8 @@ class Attack:
                 return False
             self.popup_absent+=1
             if self.popup_absent < 2:return False
+            self.vision.evidence(self.started, f"reward_after_{frame.id}",
+                                 ARMY_BAR if state == "IN_BATTLE" else (365, 566, 497, 616))
             self.reward_wait=None
             self.reward_bar=None
             if self.reward_troop and self.active:
@@ -204,13 +229,6 @@ class Attack:
                 self._skip_card(f"{p.name}: not verified; no retry")
                 if state != "BATTLE_RESULT":
                     return False
-            elif card_action and state == "UNKNOWN":
-                # A delivered tap can reveal the battle HUD before it is readable.
-                # Preserve the action and never tap again while this frame is unknown.
-                if tick-p.sent_at > p.timeout + 6:
-                    self.vision.save_reward_stall("unknown-battle")
-                    raise RuntimeError("Battle HUD still unknown after deployment; no input retry.")
-                return False
             elif tick-p.sent_at > p.timeout:
                 if p.name == "Mở Battle thường":
                     if state == "HOME" and tick-self.since >= .5 and self.menu_attempts == 1:
@@ -226,6 +244,17 @@ class Attack:
                 raise RuntimeError(f"Không xác minh được {p.name}; không gửi lại.")
             else:
                 return False
+        if self.recovering_at is not None and state in ("IN_BATTLE", "BATTLE_RESULT", "HOME"):
+            log.info("Battle recovery verified %s in %.3f s.", state, tick-self.recovering_at)
+            self.vision.evidence(self.started, f"recovery_after_{frame.id}",
+                                 BATTLE_HUD if state == "IN_BATTLE" else (365, 566, 497, 616)
+                                 if state == "BATTLE_RESULT" else (21, 695, 89, 719))
+            self.recovering_at = None
+            if state == "IN_BATTLE" and self.deck is not None:
+                self.card = len(self.deck)
+                self.deck_probe = self.selected_card = None
+                self.verified_hero_slots.clear()
+                self.army_scanned = False
         if state == CHEST_WAIT_SKIP and (not self.active or self.results):
             if self.reward_currency and tick-self.since > 75:
                 self.vision.save_reward_stall()
@@ -239,8 +268,7 @@ class Attack:
             return False
         if state == "HOME":
             if self.active:
-                if not self.results:
-                    raise RuntimeError("Trở về HOME mà chưa thấy kết quả; không tính trận thành công.")
+                self.degraded |= not self.results
                 self.vision.evidence(self.started, "home_verified", (21, 695, 89, 719))
                 if self.degraded:
                     self.partial += 1
@@ -302,7 +330,7 @@ class Attack:
                 raise RuntimeError(f"{state} quá thời hạn; không bấm khi chưa xác minh màn hình.")
         else:
             raise RuntimeError(f"Không khớp tiến trình: {state}; chỉ bắt đầu ở HOME.")
-        if self.engaged_at is not None and tick-self.engaged_at > 225:
+        if self.engaged_at is not None and tick-self.engaged_at > BATTLE_LIMIT:
             raise RuntimeError("Không nhận được kết quả trận trong thời hạn.")
         return False
 
@@ -401,6 +429,8 @@ class Attack:
                 self.rechecked_zone = True
                 self.points = None
                 log.warning("No safe edge on first frame; retrying on a fresh frame.")
+            if self.points:
+                self.vision.evidence(self.started, "deployment_plan", FIELD, points=self.points)
             return
         if not self.points:
             raise RuntimeError("No verified ONNX deployment edge after two frames; no Next or drop.")
@@ -424,6 +454,8 @@ class Attack:
                 self.degraded = True
                 return
             self.vision.evidence(self.started, "army_before", ARMY_BAR)
+            self.vision.evidence(self.started, "army_classified", ARMY_BAR,
+                                 labels=[(i, name) for i,_,name in deck])
             log.info("Thanh quân: %s", ", ".join(name for _,_,name in self.deck))
             log.info("OCR tài nguyên đối thủ: %s", self.vision.resources(enemy=True))
         i,role,name=self.deck[self.card]
@@ -536,11 +568,14 @@ class Attack:
         if retry and self.rescans < 2:
             self.rescans += 1
             self.deck, self.card = retry, 0
+            self.vision.evidence(self.started, f"army_remaining_{self.last_id}", ARMY_BAR)
             log.info("Final Army Scan recovery %d: %s",self.rescans,left)
             return
         self.army_scanned = True
         log.info("Final Army verified: %s; unresolved=%s", cards, sorted(self.unresolved_cards))
         self.vision.evidence(self.started, f"final_army_{self.last_id}", ARMY_BAR)
+        if self.rage_used:
+            self.vision.evidence(self.started, "rage_distribution", FIELD, points=self.rage_used)
         if left:
             self.degraded = True
             log.warning("Final Army Scan found remaining or unreadable slots: %s",left)

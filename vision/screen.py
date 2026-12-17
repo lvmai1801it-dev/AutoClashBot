@@ -138,12 +138,23 @@ class Screen:
             return "LOADING"
         return "UNKNOWN"
 
-    def evidence(self, battle, name, box):
+    def evidence(self, battle, name, box, *, points=(), labels=()):
         if self.evidence_dir is None:
             return
         path = self.evidence_dir / f"battle_{battle:02d}" / f"{name}.png"
         x1,y1,x2,y2 = box
-        self._save_crop(path, self.bgr[y1:y2,x1:x2])
+        crop = self.bgr[y1:y2,x1:x2].copy() if points or labels else self.bgr[y1:y2,x1:x2]
+        try:
+            for number,(x,y) in enumerate(points,1):
+                pt = int(x)-x1, int(y)-y1
+                cv2.circle(crop, pt, 9, (0, 255, 255), 2)
+                cv2.putText(crop, str(number), (pt[0]+9,pt[1]), 0, .5, (0,255,255), 1)
+            for slot,name in labels:
+                cv2.putText(crop, name[:13], (max(0,CARD_X[slot]-36),92), 0, .34, (0,255,255), 1)
+        except cv2.error as error:
+            log.warning("Debug image annotation unavailable: %s", error)
+            return
+        self._save_crop(path, crop)
 
     @staticmethod
     def _save_crop(path, image):

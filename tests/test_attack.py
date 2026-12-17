@@ -354,10 +354,46 @@ class AttackTests(unittest.TestCase):
         self.v.known.return_value=self.v.selected.return_value=True
         self.v.troop_count.return_value=9
         self.on("OPPONENT_FOUND")
-        with self.assertRaisesRegex(RuntimeError,"Battle HUD still unknown"):
-            self.on("UNKNOWN",advance=9.1)
+        pending = self.a.pending
+        self.on("UNKNOWN", advance=9.1)
+        self.on("UNKNOWN", advance=15)
+        self.assertIs(self.a.pending, pending)
+        self.assertIsNone(pending.can_retry)
+        self.input.click.assert_called_once()
+        with self.assertRaisesRegex(RuntimeError,"Battle recovery deadline"):
+            self.on("UNKNOWN", advance=225)
         self.v.save_reward_stall.assert_called_once_with("unknown-battle")
         self.input.click.assert_called_once()
+
+    def test_recovery_home_without_result_is_partial_then_next(self):
+        self.enter()
+        self.a.engaged_at = self.clock
+        self.on("UNKNOWN", advance=12)
+        self.on("UNKNOWN", advance=12)
+        self.on("HOME")
+        self.assertEqual(self.a.partial, 0)
+        self.assertEqual(self.input.click.call_count, 3)
+        self.on("HOME", advance=.6)
+        self.assertEqual((self.a.completed,self.a.partial),(0,1))
+        self.assertFalse(self.a.active)
+        self.assertEqual(self.input.click.call_count, 4)
+        self.on("ATTACK_MENU")
+        self.assertIsNone(self.a.pending)
+
+    def test_recovery_result_releases_unverified_drop_without_retry(self):
+        self.a.active = True
+        self.a.points = [(160,220)]
+        self.a.deck = [(0,"troops","dragon")]
+        self.v.known.return_value = self.v.selected.return_value = True
+        self.v.troop_count.return_value = 9
+        self.on("OPPONENT_FOUND")
+        self.on("UNKNOWN", advance=12)
+        self.on("UNKNOWN", advance=12)
+        self.on("BATTLE_RESULT")
+        self.assertEqual([call.args for call in self.input.click.call_args_list],[(160,220),(430,592)])
+        self.on("HOME")
+        self.on("HOME")
+        self.assertEqual((self.a.completed,self.a.partial),(0,1))
 
     def test_verified_slot_stays_identified_when_selected_art_changes(self):
         self.a.active=True
