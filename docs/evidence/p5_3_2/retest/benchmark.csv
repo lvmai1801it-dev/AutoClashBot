@@ -1,0 +1,7 @@
+metric,samples,median_ms,p95_ms,max_ms
+Planning prep,2,37.14,45.6,45.6
+ONNX inference,2,2227.35,2371.32,2371.32
+Collector detection,2,2089.96,2122.16,2122.16
+Total deployment planning,2,4418.11,4536.59,4536.59
+AttackBar,16,56.3,126.06,126.06
+Find to verified HOME,2,96219.5,114472.0,114472.0

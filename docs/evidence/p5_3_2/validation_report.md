@@ -29,10 +29,18 @@
 ## Evidence and limitations
 
 - See results.csv for individual deployments, final scans, Rage points, reward taps and warnings. Battle Result/Home images contain only the verified UI buttons; no desktop crops or account fields.
-- See benchmark.csv for observed AttackBar and verified battle cycle latency. Fine-grained Capture, Vision, OCR, ONNX, MEMUC and Return Home latency were not instrumented in this production run. input_validation.csv is from the independent sampler; raw cursor coordinates are excluded.
+- See benchmark.csv for observed AttackBar, ONNX inference, collectors, planning and verified battle cycle latency. Fine-grained Capture, Vision, OCR, MEMUC and Return Home latency were not instrumented in this production run. input_validation.csv is from the independent sampler; raw cursor coordinates are excluded.
 - Reward stages are not claimed unless visually identified from evidence; a reward tap is not a proof of a given 30/70/100 stage. Actual null foreground and logger write failure were not forced in a paid fight.
 
 ## Runtime errors
 
 - Battle 8: after a verified game tap, the Surrender button text shifted to (25,588), outside its old ROI ending at y=580. The timer variants scored .829 and .891, below their thresholds. Overall Damage scored .971. A saved live HUD shows Electro Dragon x5 (one troop visibly deployed). No second tap was sent; end state was not verified by this session.
 - Battles 5, 6 and 7: Warden was deployed and verified when its health bar appeared; the later scan flagged its card when the health bar disappeared. The original partial verdicts are retained.
+
+## Post-fix retest (separate source SHA)
+
+See the [two remaining searches](retest/validation_report.md), [results](retest/results.csv), and [metrics](retest/benchmark.csv). Source `e38aee422cc246fbe662fefaa86458ceae7f327a`; **2/2 PASS**, both auto-returned HOME, zero lifecycle errors. Deployed both Heroes, Balloon x2, Rage x4, Freeze x1, and the granted Ice Minions / Frostmites; final scans had no remaining or unknown cards. One verified [free Return Home after the interrupted battle](recovery_after_battle_08/) was performed before the retest and is not a return by the first production session.
+
+The Surrender ROI was widened but still requires Overall Damage. The Warden fix stores a portrait only after verified deployment and rematches it only when unambiguous within that battle. Both fixes replay the original live failure crops; the exact shifted HUD failure was not forced during the two live retests. Unit tests: 147 PASS. No additional search beyond the 10 total cap. The 8 + 2 results span two SHAs, so **P5.3.2 does not meet acceptance for 10 consecutive clean battles on one version**.
+
+Ponytail review: retain the existing runner, input, OCR and scanner; reuse the crop writer; remove the duplicate ArmyBar constant; no new module, dependency, production benchmark gate or timeout. Final Attack LOC: 547 lines versus 540 at baseline. Neither restart nor application focus was forced. Live snapshots track focus/coverage independently; zero native capture observations do not prove continuous absence. Exact reward percentage and fine-grained pipeline/input latency were not individually verified.
