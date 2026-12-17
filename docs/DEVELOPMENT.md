@@ -7,7 +7,7 @@
 | Cấu hình/điểm vào | [`main.py`](../main.py) `main()`; [`system/config.py`](../system/config.py) `Config.from_env()`; [`run.bat`](../run.bat) |
 | Main loop/Pause/Stop | [`core/loop.py`](../core/loop.py) `run_once()`, `run_loop()`; [`core/lifecycle.py`](../core/lifecycle.py) `Lifecycle`; [`state/session.py`](../state/session.py) `Session` |
 | Kết nối, mất HWND | [`device/memu.py`](../device/memu.py) `Device.check()`, `list_instances()`; [`device/window.py`](../device/window.py) `Windows.resolve()`, `Windows.validate()` |
-| Chụp ảnh | [`device/capture.py`](../device/capture.py) `Capture.prepare()`, `grab()`, `close()`; điểm bắt `EmptyFrameError` ở `main.py` |
+| Chụp ảnh | [`device/capture.py`](../device/capture.py) `Capture.prepare()`, `grab()`, `close()`; điểm bắt `EmptyFrameError` và phục hồi nền ở `device/frame_source.py` |
 | Input MEmu | [`device/input.py`](../device/input.py) `GuestInput.click()`, `zoom_out()`, `_guest()`; giữ callback hủy và kiểm tra capture |
 | OCR glyph/ROI | [`vision/OCR_Clash_Bot.py`](../vision/OCR_Clash_Bot.py) `AutoItOcr.read()`, `profile()`; [`vision/ocr_regions.py`](../vision/ocr_regions.py) `read_builders()`, `read_lab_builder()`; [`assets/OcrSamples/`](../assets/OcrSamples) |
 | OCR tài nguyên HOME, popup Max | [`features/storage.py`](../features/storage.py) `StorageScan.step()`; [`vision/screen.py`](../vision/screen.py) `Screen.home_resources()`, `storage_popups()`, `storage_capacity()`; `Session.resources` lưu số theo phiên |
@@ -28,7 +28,7 @@
 ## Luồng OCR HOME tích hợp
 
 - Đọc và sửa ROI HOME ở `Screen.home_resources()` và `HOME_RESOURCE_ROIS`; không thêm bộ ROI thứ hai cho `Screen.resources(enemy=False)`. Gems và OCR loot đối thủ giữ đường riêng.
-- `main.py` cấp cùng `StorageScan` cho phiên `--storage` hoặc `Attack`. Đọc/đóng popup dùng các pha trong `StorageScan.step()`; cờ hoàn tất mới cho phép gửi thao tác Battle. `Attack.step()` giao lại quyền đọc khi về HOME từ một màn rời làng đã xác minh, không vì popup Max vừa đóng.
+- `core/runtime.py` cấp cùng `StorageScan` cho phiên `--storage` hoặc `Attack`. Đọc/đóng popup dùng các pha trong `StorageScan.step()`; cờ hoàn tất mới cho phép gửi thao tác Battle. `Attack.step()` giao lại quyền đọc khi về HOME từ một màn rời làng đã xác minh, không vì popup Max vừa đóng.
 - Hiện tại và Max cùng nằm trong `Session.resources`. Sau khi cập nhật mà giá trị không xác minh được, để `None`, không dùng số cũ như số mới. `left_home()` cho đọc lại số hiện tại nhưng giữ Max; `invalidate()` bỏ cả hai khi mất xác minh; Stop/Start tạo Session mới. Không xóa Max chỉ vì Pause/Resume.
 - Timeout OCR HOME tính từ frame đầu tiên thực sự được đọc, không tính thời gian chờ màn chính mở sau Start. Khi đang đọc mà frame rời HOME, `suspend_ocr()` bỏ lượt đọc dở nhưng giữ trạng thái popup chờ và Max.
 - Với log, tìm `[HOME] Resources updated` và các dòng `Mở Max` theo cùng session. DebugLog thêm kết quả OCR, thời gian chụp/đọc và danh sách Max còn thiếu. DebugLogImg lưu crop HOME/ROI và bảng Max, không lưu ảnh desktop.
@@ -45,3 +45,7 @@
 ### Kiểm tra khôi phục cửa sổ trên MEmu thật
 
 Dùng chế độ attack với giới hạn 0 trước khi chạy Find/Next. Kiểm tra ba trường hợp thu nhỏ: trước Start, đang chạy ở HOME, và khi PAUSED. Sau khôi phục phải có frame mới 860×732, foreground khác MEmu, không giữ chuột, không restart. Giữ cùng Session, xác minh HOME → Battle Menu → Back, rồi Stop/Quit. Không thay các kiểm tra này bằng replay ảnh.
+
+### GUI P6.5
+
+Mở bằng `run.bat`, chọn đúng instance đang chạy. Kiểm miễn phí ở chế độ Chỉ đọc tài nguyên trước: đọc Current/Max, Pause, thu nhỏ MEmu, Resume để tự phục hồi, Stop và Start lại. Không nhân đôi capture hoặc OCR để làm mới GUI. Dùng [SESSION] Final đối chiếu số ở tab Tổng quan; ACCEPT không phải là một lần triển khai. Khi cần truy vết OCR đối thủ, bật Debug Log để so sánh raw, previous và verified trên cùng dòng; OR không chờ ô còn lại nếu đã đủ dữ kiện.

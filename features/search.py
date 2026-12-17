@@ -29,10 +29,14 @@ def search_step(battle, frame, state, tick, cancelled):
     if state == "HOME" and battle.scout_exit:
         if battle.storage and not battle.storage.step(frame, cancelled, home_verified=True):
             return False
-        seen = len(battle.scout_maps)
+        if battle.repeat_search and battle.batch_searches == battle.limit:
+            battle._reset_search_batch_at_home()
+            return False
+        stats = battle.stats
         log.info("[SEARCH] HOME searches_started=%d opponents_seen=%d "
-                 "ocr_verified=%d ocr_unreadable=%d deployment=0 ocr_result=%s",
-                 battle.started, seen, battle.ocr_verified, seen - battle.ocr_verified,
+                 "ocr_verified=%d ocr_unreadable=%d deployment=%d ocr_result=%s",
+                 battle.started, stats["seen"], battle.ocr_verified,
+                 len(battle.scout_maps) - battle.ocr_verified, stats["deployed"],
                  "VERIFIED" if battle.ocr_verified == battle.started == battle.limit else "PARTIAL")
         return True
     if state == "BATTLE_RESULT" and battle.scout_exit:
@@ -60,13 +64,20 @@ def search_step(battle, frame, state, tick, cancelled):
     if any(np.abs(stamp-old).mean() < 12 for old in battle.scout_maps):
         battle.loot_probe = None
         return False
+    battle.observe_opponent()
     if battle.loot_since is None:
         battle.loot_since = tick
     began = perf_counter_ns()
     loot = battle.vision.resources(enemy=True)
     duration = (perf_counter_ns()-began)/1e6
-    verified = {key: value if battle.loot_probe and battle.loot_probe.get(key) == value else None
-                for key, value in loot.items()}
+    previous = battle.loot_probe or {}
+    verified = {key: value if previous.get(key) == value else None for key, value in loot.items()}
+    if log.isEnabledFor(logging.DEBUG):
+        fields = {key: ("UNREADABLE" if value is None else
+                        "VERIFIED" if verified[key] is not None else "UNVERIFIED")
+                  for key, value in loot.items()}
+        log.debug("[SEARCH] OCR attempt=%d frame=%d raw=%s previous=%s verified=%s fields=%s",
+                  battle.started, frame.id, loot, previous, verified, fields)
     battle.loot_probe = loot
     decision = check_loot(verified, battle.loot_min, battle.loot_mode)
     stable = all(value is not None for value in verified.values())
@@ -77,10 +88,11 @@ def search_step(battle, frame, state, tick, cancelled):
         battle.scout_retries += 1
         return False
     number = len(battle.scout_maps) + 1
-    battle.vision.scout_evidence(number, verified, duration)
+    battle.vision.scout_evidence(battle.batch_start + number, verified, duration)
     if cancelled():
         return False
     battle.scout_maps.append(stamp)
+    battle.stats[decision.lower()] += 1
     battle.ocr_verified += int(stable)
     log.info("[SEARCH] Opponent %02d/%d frame=%d loot=%s ocr_ms=%.3f load_ms=%.1f retries=%d "
              "status=%s decision=%s mode=%s min=%s",
@@ -89,10 +101,10 @@ def search_step(battle, frame, state, tick, cancelled):
              decision,battle.loot_mode,battle.loot_min)
     if decision == "ACCEPT" and not battle.search_only:
         battle.loot_ok = True
-    elif battle.started < battle.limit and battle.vision.scout_next_cost_is_gold(buttons[0]):
+    elif battle.batch_searches < battle.limit and battle.vision.scout_next_cost_is_gold(buttons[0]):
         next_opponent(battle,frame,cancelled,tick,buttons[0])
     else:
-        if battle.started < battle.limit:
+        if battle.batch_searches < battle.limit:
             log.warning("Search Next không xác minh được phí Gold; chỉ thoát, không tìm thêm.")
         battle.scout_exit = True
         battle.search_sent = tick
@@ -103,13 +115,9 @@ def search_step(battle, frame, state, tick, cancelled):
 
 def next_opponent(battle, frame, cancelled, tick, point):
     """Gửi một Next đã xác minh UI; đợi bản đồ mới đã rõ trước khi đọc OCR."""
-    if battle.pending or battle.started >= battle.limit:
+    if battle.pending or battle.batch_searches >= battle.limit:
         return
-    battle.started += 1
-    battle.search_sent = tick
-    battle.scout_retries = 0
-    log.info("Search budget reserved: %d/%s (Next)", battle.started, battle.limit)
-    battle._reset_battle()
+    battle.reserve_search("next", tick)
     battle._send(frame,cancelled,point,"Search Next",
                lambda s:s=="OPPONENT_FOUND" and battle.vision.scout_buttons() and battle.vision.scout_clear()
                and np.abs(battle.vision.camera_stamp().astype(np.int16)-battle.scout_maps[-1]).mean()>=12,12)

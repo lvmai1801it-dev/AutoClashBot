@@ -16,7 +16,7 @@ IMGXML_CARDS = (
     ("heroes","minion_prince","Prince_100_92.png"),
     ("heroes","warden","Warden_100_92.png"),
     ("heroes","duke","Duke_100_92.png"),
-    ("heroes","archer_queen","Queen_100_91.png"),
+    ("heroes","queen","Queen_100_91.png"),
     ("heroes","rc","Champion_100_92.png"),
     ("troops","event_ice_wizard","IceWiz_100_92.png"),
 )

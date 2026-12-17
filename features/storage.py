@@ -16,6 +16,7 @@ class StorageScan:
     def __init__(self, vision, controller, session):
         """Dùng dict của Session làm nguồn lưu duy nhất cho current và Max."""
         self.vision, self.controller, self.session = vision, controller, session
+        self.builders = {}
         self.left_home()
 
     def left_home(self):
@@ -111,7 +112,8 @@ class StorageScan:
                     log.warning("HOME có tài nguyên chưa xác minh: %s", stable)
                 self.vision.resource_evidence(frame.started_ns, stable)
                 if first:
-                    log.info("Builder/Lab/Pet: %s", self.vision.builder_status())
+                    self.builders = self.vision.builder_status()
+                    log.info("Builder/Lab/Pet: %s", self.builders)
                 self.todo = [key for key in STORAGE_ROWS if values.get(f"{key}_max") is None]
                 log.debug("HOME Max session=%s pending=%s", self.session.id[:8], self.todo)
                 self.phase = "ready"

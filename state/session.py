@@ -14,3 +14,5 @@ class Session:
     errors: int = 0
     last_error: str | None = None
     resources: dict[str, int | None] = field(default_factory=dict)
+    stats: dict[str, int] = field(default_factory=lambda: dict.fromkeys(
+        ("find", "next", "seen", "accept", "reject", "unreadable", "deployed", "completed", "partial"), 0))

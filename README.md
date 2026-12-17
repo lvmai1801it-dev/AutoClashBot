@@ -25,7 +25,7 @@ run.bat --storage --debug-log --evidence-dir "%TEMP%\AutoClashBot-OCR"
 run.bat --attack --max-battles 0 --debug-log
 ```
 
-Chạy từng lệnh riêng và nhấn **S** để bắt đầu. `run.bat` không tham số chỉ chụp ảnh; `--observe` nhận diện mà không bấm. `--storage` đọc số hiện tại và sức chứa tối đa của Gold, Elixir, Dark Elixir tại HOME bằng các bảng thông tin miễn phí, không tìm trận. Số không đọc được không được xem là 0. Phiên `--storage` kết thúc sau một chu kỳ; muốn đọc lại, nhấn S để mở phiên mới. Có thể dùng `--storage --auto-start` để chạy một chu kỳ rồi tự thoát.
+Chạy từng lệnh riêng và nhấn **S** để bắt đầu. `run.bat` không tham số mở GUI tiếng Việt; chọn đúng MEmu và bấm Bắt đầu khi sẵn sàng. Mặc định Chỉ đọc tài nguyên, không tìm trận. Trong Cài đặt có thể lưu một tệp JSON trong thư mục người dùng. GUI và các lệnh CLI dưới đây chạy cùng runtime. `--observe` nhận diện mà không bấm. `--storage` đọc số hiện tại và sức chứa tối đa của Gold, Elixir, Dark Elixir tại HOME bằng các bảng thông tin miễn phí, không tìm trận. Số không đọc được không được xem là 0. Phiên `--storage` kết thúc sau một chu kỳ; muốn đọc lại, nhấn S để mở phiên mới. Có thể dùng `--storage --auto-start` để chạy một chu kỳ rồi tự thoát.
 
 `--attack --max-battles 0` kiểm tra OCR tích hợp qua luồng Battle nhưng không nạp ONNX, không bấm mở menu/tìm trận hoặc thả quân. Bot chỉ tự bấm vào bảng thông tin tài nguyên tại HOME và chờ trong cùng phiên cho đến khi dừng. Khi game trở lại HOME từ Battle Menu, bot đọc lại số hiện tại, dùng lại Max còn hợp lệ.
 
@@ -52,7 +52,7 @@ Số 10 là ví dụ; thay cả index và giới hạn cho phù hợp. Bỏ `--a
 
 ## Nhật ký và lỗi thường gặp
 
-- **DebugLog**: thêm `--debug-log` để bật chi tiết trên console và `coc_core.log`. Kết quả HOME ghi một lần mỗi lượt đọc: số hiện tại / Max, phần trăm khi đủ dữ liệu và `N/A` khi chưa xác minh. **DebugLogImg**: chỉ bật khi có `--evidence-dir <thư mục>`; lưu crop HUD, ROI và bảng Max. Giữ dữ liệu thô riêng tư.
+- **DebugLog**: thêm `--debug-log` để bật chi tiết trên console và `logs/coc_core.log`. Kết quả HOME ghi một lần mỗi lượt đọc: số hiện tại / Max, phần trăm khi đủ dữ liệu và `N/A` khi chưa xác minh. **DebugLogImg**: GUI lưu vào `debug_images/` khi không chọn đường dẫn; CLI bật qua `--evidence-dir <thư mục>`. Ảnh crop HUD, ROI và bảng Max không được ghi vào `logs/`. Giữ dữ liệu thô riêng tư.
 - **Không thấy MEmu / sai index**: kiểm tra game đã mở và giá trị từ `memuc listvms`.
 - **Sai kích thước / ảnh đen**: xác nhận client game là 860×732. Nếu khôi phục nền không trả ảnh mới trong thời hạn, bot dừng gửi lệnh thay vì dùng frame cũ.
 - **OCR chưa xác minh hoặc popup lạ**: kiểm tra màn hình và log, không bấm đoán. Chạy lại tại HOME sau khi tình trạng đã rõ.

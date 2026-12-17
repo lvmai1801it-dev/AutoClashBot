@@ -4,7 +4,7 @@ AutoClashBot là ứng dụng console Python trên Windows. Một vòng lặp đ
 
 ```mermaid
 flowchart TD
-    A["run.bat / main.py"] --> L["Lifecycle + vòng lặp console"]
+    A["run.bat / main.py: GUI hoặc CLI"] --> L["Runtime + Lifecycle + run_loop"]
     L --> D["Device: khóa instance, kiểm HWND"]
     D --> C["Capture: BitBlt → frame BGRX"]
     C --> V["Screen: trạng thái + OCR trên vùng cần đọc"]
@@ -24,7 +24,9 @@ flowchart TD
 
 | Khu vực | Trách nhiệm |
 | --- | --- |
-| [`main.py`](../main.py) / [`run.bat`](../run.bat) | Chọn chế độ, kiểm tra cấu hình, nối thao tác phím và đưa frame mới vào tính năng tương ứng. Mặc định chỉ capture. |
+| [`main.py`](../main.py) / [`run.bat`](../run.bat) | Chọn GUI mặc định hoặc CLI theo tham số. GUI không tự Start. |
+| [`core/runtime.py`](../core/runtime.py) • [`device/frame_source.py`](../device/frame_source.py) | Một runtime, một Vision và một nguồn frame cho mỗi phiên; tầng Device chịu trách nhiệm phục hồi nền có hạn. |
+| [`gui/app.py`](../gui/app.py) + bốn tab | Tk ở luồng chính, một worker dùng lại Core; màn hình đọc snapshot Session, không chạy OCR bổ sung. |
 | [`core/`](../core) | `Lifecycle` giữ trạng thái STARTING/RUNNING/PAUSED/STOPPING/STOPPED/ERROR và quản lý bắt đầu/kết thúc; `run_loop` tham phím, xử lý một nhịp, truyền callback hủy cho thao tác có input. |
 | [`state/session.py`](../state/session.py) | ID, thời điểm, bộ đếm và `Session.resources` trong RAM. Pause/Resume giữ phiên; Stop giải phóng phiên và không tắt giả lập. |
 | [`device/memu.py`](../device/memu.py), [`window.py`](../device/window.py) | Tìm MEMUC, xác minh index/tên/PID và HWND render; hướng phục hồi chỉ tìm lại đúng instance. Khi MEMUC timeout, chỉ chấp nhận fallback Win32 thuộc đúng PID và main HWND đã ghim. |

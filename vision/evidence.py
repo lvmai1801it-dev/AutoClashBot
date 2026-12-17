@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import cv2
 
+from system.config import LOG_DIR
 from vision.army import CARD_X
 from vision.resources import HOME_RESOURCE_ROIS, STORAGE_ROWS
 
@@ -34,12 +35,14 @@ def evidence(screen, battle, name, box, *, points=(), labels=()):
 def _save_crop(path, image):
     """Mã hóa crop thành PNG; trả False và ghi cảnh báo nếu không lưu được."""
     try:
+        if path.resolve().is_relative_to(LOG_DIR.resolve()):
+            raise OSError("logs chỉ dành cho log chữ, không lưu PNG")
         path.parent.mkdir(parents=True, exist_ok=True)
         ok, png = cv2.imencode(".png", image)
         if not ok:
             raise OSError("PNG encoding failed")
         path.write_bytes(png.tobytes())
-    except (OSError, cv2.error) as error:
+    except (OSError, RuntimeError, cv2.error) as error:
         log.warning("Debug image unavailable: %s", error)
         return False
     return True

@@ -4,7 +4,8 @@ from dataclasses import dataclass
 import logging
 from time import perf_counter_ns
 
-from system.clock import now
+from state.session import Session
+from system.clock import now, wall_now
 from features.deploy import deploy, skip_card
 from features.search import search_step
 from features.reward import ARMY_BAR, handle_reward
@@ -34,16 +35,18 @@ class Pending:
 
 class Attack:
     """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
-    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None, search_only=False, loot_mode="and"):
+    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None, search_only=False, loot_mode="and", *, session=None, repeat_search=False):
         """Khởi tạo trạng thái phiên, giới hạn tìm trận và cách nhận thưởng, điều kiện tài nguyên và bộ đếm OCR trinh sát."""
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.zoom_out, self.storage = zoom_out, storage
         self.search_only = search_only
+        self.repeat_search = repeat_search and not search_only
+        self.batch_start = 0
         self.scout_maps = []
-        self.scout_retries = self.ocr_verified = 0
+        self.ocr_verified = 0
         self.scout_exit = False
         self.search_sent = 0.
-        self.started = self.completed = self.partial = 0
+        self.stats = (session if session is not None else Session(wall_now())).stats
         self.reward_currency = reward_currency
         self.loot_min, self.loot_mode = loot_min or {}, loot_mode
         self.reward_wait = self.reward_troop = self.reward_probe = None
@@ -60,6 +63,66 @@ class Attack:
         self.rage_attempted = []
         self.rage_used = []
         self._reset_battle()
+
+    @property
+    def started(self):
+        """Tổng lượt Find và Next đã giữ trong ngân sách."""
+        return self.stats["find"] + self.stats["next"]
+
+    @property
+    def batch_searches(self):
+        """Số lượt Find + Next đã dùng trong đợt hiện tại."""
+        return self.started - self.batch_start
+
+    def _reset_search_batch_at_home(self):
+        """Chỉ gọi sau khi đã xác minh về làng và dùng hết lượt của đợt."""
+        log.info("Đã dùng %d/%d lượt tìm, đã về làng: bắt đầu đợt mới từ 0/%d.",
+                 self.batch_searches, self.limit, self.limit)
+        self.batch_start = self.started
+        self.scout_maps.clear()
+        self.ocr_verified = 0
+        self.active = self.results = self.scout_exit = False
+        self.menu_attempts = 0
+        self._reset_battle()
+
+    @property
+    def completed(self):
+        """Số trận hoàn thành và đã xác minh về làng."""
+        return self.stats["completed"]
+
+    @property
+    def partial(self):
+        """Số trận được chốt dở, không phải trận hoàn thành."""
+        return self.stats["partial"]
+
+    def reserve_search(self, action, tick):
+        """Giữ một lượt trước khi gửi Find/Next và đặt lại dữ liệu đối thủ cũ."""
+        self.stats[action] += 1
+        log.info("Search budget reserved: %d/%s (%s)", self.batch_searches, self.limit,
+                 "Find" if action == "find" else "Next")
+        self.search_sent = tick
+        self._reset_battle()
+
+    def observe_opponent(self):
+        """Đếm một đối thủ mới khi UI đã được xác minh, kể cả lúc đang chờ OCR."""
+        if self.opponent_seen:
+            return False
+        self.opponent_seen = True
+        self.stats["seen"] += 1
+        return True
+
+    def mark_deployed(self):
+        """Đếm trận kể từ hành động thả đầu tiên đã được xác minh."""
+        if not self.deployment_verified:
+            self.deployment_verified = True
+            self.stats["deployed"] += 1
+
+    def log_summary(self):
+        """Chốt trận đang đánh nếu phiên dừng sớm và ghi cùng số liệu mà GUI dùng."""
+        if self.active and self.deployment_verified:
+            self.stats["partial"] += 1
+            self.active = False
+        log.info("[SESSION] Final %s", " ".join(f"{key}={value}" for key, value in self.stats.items()))
 
     def fresh(self):
         # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
@@ -144,16 +207,16 @@ class Attack:
             self.menu_attempts = 0
             self._send(frame,cancelled,(146,494),"Tìm trận Battle thường",lambda s:s=="ARMY_CONFIRM",6)
         elif state == "ARMY_CONFIRM" and not self.active:
-            if self.limit is not None and self.started >= self.limit:
+            if self.limit is not None and self.batch_searches >= self.limit:
                 return True
-            self.started += 1
-            log.info("Search budget reserved: %d/%s (Find)", self.started, self.limit)
-            self._reset_battle()
+            self.reserve_search("find", tick)
             self.active = True
-            self.search_sent = tick
             self._send(frame,cancelled,(725,535),f"Xác nhận tìm trận số {self.started}",
                        lambda s:s in ("SEARCHING","OPPONENT_FOUND","IN_BATTLE"),60)
         elif state in ("OPPONENT_FOUND","IN_BATTLE") and self.active:
+            # Khi mọi ngưỡng bằng 0, không bắt buộc chạy OCR trước khi thả quân.
+            if state == "OPPONENT_FOUND" and self.observe_opponent():
+                self.stats["accept"] += 1
             if self.engaged_at is None:
                 self.engaged_at = tick
             deploy(self, state, frame, cancelled)
@@ -183,10 +246,10 @@ class Attack:
             self.degraded |= not self.results
             self.vision.evidence(self.started, "home_verified", (21, 695, 89, 719))
             if self.degraded:
-                self.partial += 1
+                self.stats["partial"] += 1
                 log.warning("Returned home after partial battle; not counted as passed (%d).",self.partial)
             else:
-                self.completed += 1
+                self.stats["completed"] += 1
                 log.info("Hoàn thành trận số %d", self.completed)
             self.active = self.results = False
             self._reset_battle()
@@ -194,8 +257,11 @@ class Attack:
             return False
         if self.limit == 0:
             return False
-        if self.limit is not None and self.started >= self.limit:
-            return True
+        if self.limit is not None and self.batch_searches >= self.limit:
+            if not self.repeat_search:
+                return True
+            self._reset_search_batch_at_home()
+            return False
         if self.started and tick-self.since < .5:
             return False
         self.menu_attempts += 1
@@ -211,6 +277,8 @@ class Attack:
         self.engaged_at = self.recovering_at = self.event_reward = None
         self.loot_ok = not any(self.loot_min.values())
         self.loot_probe = self.loot_since = None
+        self.scout_retries = 0
+        self.opponent_seen = self.deployment_verified = False
         self.rage_used.clear()
         self.rage_attempted.clear()
         self.verified_heroes.clear()

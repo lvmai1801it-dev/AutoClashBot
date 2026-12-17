@@ -191,7 +191,7 @@ def event_slots(screen, name):
                   if role != "troops" or screen._unit_name(stem) != name]
     matches = []
     for i in range(len(CARD_X)):
-        if not screen.remaining(i):
+        if not screen.remaining(i) and (name != "event_ice_minion" or not screen.troop_count(i)):
             continue
         score = max((screen._portrait(i,art) for _,art in arts), default=-1.)
         if score >= .84 and all(screen._portrait(i,art) <= score-.025 for art in other_arts):
@@ -225,6 +225,14 @@ def troop_count(screen, i):
     # Leave the left edge of the quantity badge out of positive-count OCR.
     roi = (max(0,x-5),632,right,655)
     if not screen.remaining(i):
+        # Ice Minion x18 can be paler than the live-card color gate. Require
+        # the exact portrait and agreement of both positive-count profiles.
+        if any(screen._portrait(i, art) >= .90
+               for _, art in screen._unit_art("troops", "event_ice_minion")):
+            value = screen.ocr_text(roi, "coc-t-b")
+            if (value.isascii() and value.isdigit() and 1 <= int(value) <= 999
+                    and value == screen.ocr_text(roi, "coc-t-s")):
+                return int(value)
         zero = screen.ocr_text(roi,"coc-autoclash-empty")
         if zero == "0" or screen._zero_badge(i) or (screen.gray is not None and screen.locate(
                 "troop_xzero_gray",(x-9,632,min(860,x+35),657),.95)):

@@ -157,6 +157,7 @@ def deploy_card(battle, frame, cancelled):
                 unchanged_frame = None
                 stable_unchanged = False
             if remaining == old-1:
+                battle.mark_deployed()
                 battle.retry_card = None
                 battle.verified_troops += (role == "troops")
                 if name == "rage":
@@ -175,6 +176,7 @@ def deploy_card(battle, frame, cancelled):
             return False
         if health_frame == battle.last_id:
             return False
+        battle.mark_deployed()
         battle.card += 1
         battle.vision.evidence(battle.started, f"hero_{name}", ARMY_BAR)
         battle.verified_heroes[name] = battle.vision.deployed_portrait(i)

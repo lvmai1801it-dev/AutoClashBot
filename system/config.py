@@ -1,6 +1,13 @@
 """Đọc và xác minh thiết lập Core và MEmu mà không thay đổi cấu hình giả lập."""
+import json
 import os
+from pathlib import Path
+from types import SimpleNamespace
 from dataclasses import dataclass
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+LOG_DIR = PROJECT_DIR / "logs"
+DEBUG_IMAGE_DIR = PROJECT_DIR / "debug_images"
 
 @dataclass(frozen=True)
 class Config:
@@ -30,3 +37,75 @@ class Config:
             raise ValueError("log_to_file phải là True hoặc False.")
         if self.memu_index is not None and (type(self.memu_index) is not int or self.memu_index < 0):
             raise ValueError("Index MEmu phải là số nguyên không âm.")
+
+
+GUI_DEFAULTS = {
+    "mode": "storage", "loot_mode": "or", "min_gold": 500000,
+    "min_elixir": 500000, "min_dark": 5000, "max_battles": 10,
+    "model": "", "evidence_dir": "", "debug_log": False,
+    "debug_image": False, "auto_restore": True, "memu_index": None, "repeat_search": False,
+}
+
+
+def validate_options(args, config):
+    """Áp cùng giới hạn an toàn cho tùy chọn CLI và GUI trước khi chạy."""
+    if args.evidence_dir is not None and args.evidence_dir.resolve().is_relative_to(LOG_DIR.resolve()):
+        raise ValueError("Thư mục logs chỉ dành cho log chữ. Chọn thư mục khác để lưu ảnh debug.")
+    if min(args.min_gold, args.min_elixir, args.min_dark) < 0:
+        raise ValueError("Ngưỡng loot không được âm.")
+    if args.max_battles is not None and args.max_battles < 0:
+        raise ValueError("Giới hạn lượt tìm không được âm.")
+    if args.search_only and not args.max_battles:
+        raise ValueError("Search Only cần giới hạn lượt tìm dương.")
+    if args.attack and args.max_battles is None:
+        raise ValueError("Auto Attack cần giới hạn lượt tìm.")
+    if args.attack and args.max_battles and (not args.model or not args.model.is_file()):
+        raise ValueError("Auto Attack cần file deploy_zone.onnx hợp lệ.")
+    search = args.attack or args.search_only
+    if (search or args.storage) and config.memu_index is None:
+        raise ValueError("Chọn đúng MEmu đang chạy hoặc đặt AUTOCLASH_MEMU_INDEX.")
+    if args.auto_start and not (args.storage or search):
+        raise ValueError("--auto-start cần --storage, --search-only hoặc --attack.")
+
+
+def read_gui(path):
+    """Đọc một tệp JSON thiết lập; tệp chưa tồn tại thì dùng mặc định."""
+    if not path.exists():
+        return GUI_DEFAULTS.copy()
+    data = json.loads(path.read_text("utf8"))
+    if not isinstance(data, dict):
+        raise ValueError("Cấu hình GUI không phải một bảng JSON.")
+    return {key: data.get(key, default) for key, default in GUI_DEFAULTS.items()}
+
+
+def save_gui(path, values):
+    """Lưu duy nhất cấu hình người dùng, không lưu PID/HWND hay trạng thái runtime."""
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(values, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
+    pending.replace(path)
+
+
+def gui_options(values, config):
+    """Chuyển ô nhập thành tùy chọn production; đọc làng dùng ngân sách bằng 0."""
+    for name in ("min_gold", "min_elixir", "min_dark", "max_battles"):
+        raw = str(values[name]).strip()
+        if not (raw.isascii() and raw.isdecimal()):
+            raise ValueError("Ngưỡng tài nguyên và giới hạn lượt tìm phải là số nguyên không âm.")
+    mode = values["mode"]
+    if mode not in ("storage", "search", "attack") or values["loot_mode"] not in ("and", "or"):
+        raise ValueError("Chế độ hoặc phép lọc không hợp lệ.")
+    if mode != "storage" and not int(values["max_battles"]):
+        raise ValueError("Đặt giới hạn lượt tìm dương cho chế độ này.")
+    opts = SimpleNamespace(
+        observe=False, storage=False, attack=mode != "search", search_only=mode == "search",
+        max_battles=0 if mode == "storage" else int(values["max_battles"]),
+        min_gold=int(values["min_gold"]), min_elixir=int(values["min_elixir"]),
+        min_dark=int(values["min_dark"]), loot_mode=values["loot_mode"],
+        model=Path(values["model"]).expanduser() if values["model"].strip() else None,
+        evidence_dir=(Path(values["evidence_dir"]).expanduser() if values["evidence_dir"].strip()
+                      else DEBUG_IMAGE_DIR) if values["debug_image"] else None,
+        auto_restore=values["auto_restore"], manual_rewards=False, auto_start=False,
+        repeat_search=mode == "attack" and values.get("repeat_search") is True,
+    )
+    validate_options(opts, config)
+    return opts
