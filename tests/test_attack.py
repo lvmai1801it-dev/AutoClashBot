@@ -16,6 +16,7 @@ class AttackTests(unittest.TestCase):
         self.v = Mock()
         self.v.return_button = (430,592)
         self.v.select_position.return_value = (437,670)
+        self.v.remaining_cards.return_value = []
         self.input = Mock()
         self.a = Attack(self.v,self.input,clock=lambda:self.clock)
         self.time = patch('features.attack.perf_counter_ns',return_value=0)
@@ -72,13 +73,14 @@ class AttackTests(unittest.TestCase):
         self.on("IN_BATTLE")
         self.on("IN_BATTLE",advance=3)
         self.assertEqual(self.input.click.call_count,2)
-        self.assertTrue(self.a.degraded)
+        self.assertIn(("troops","dragon"),self.a.unresolved_cards)
 
     def test_counts_only_after_home_and_starts_next_in_same_feature(self):
         self.enter()
         for _ in range(2):
             self.a.deck=[(0,"troops","dragon")]
             self.a.card=self.a.verified_troops=1
+            self.a.army_scanned=True
             self.on("BATTLE_RESULT")
             self.assertTrue(self.a.results)
             old=self.a.completed
@@ -182,7 +184,7 @@ class AttackTests(unittest.TestCase):
         self.input.click.assert_called_once_with(665,346,cancelled=unittest.mock.ANY)
         self.assertEqual(self.a.reward_troop,"event_yeti")
 
-    def test_granted_event_troop_appends_after_spent_army_and_deploys(self):
+    def test_granted_event_troop_rescans_shifted_slot_and_deploys(self):
         self.a.active=self.a.reward_currency=True
         self.a.deck=[(0,"troops","dragon"),(3,"heroes","warden_live")]
         self.a.card=2
@@ -192,6 +194,7 @@ class AttackTests(unittest.TestCase):
         self.v.reward_target.return_value=((662,348),"event_cookie")
         self.v.reward_progress.return_value=120
         self.v.event_slots.side_effect=[(),(5,),(5,)]
+        self.v.remaining_cards.return_value=[(5,"troops","event_cookie",2)]
         self.v.troop_count.return_value=2
         self.v.known.return_value=True
         self.v.selected.return_value=False
@@ -200,7 +203,8 @@ class AttackTests(unittest.TestCase):
         self.on("IN_BATTLE");self.on("IN_BATTLE")
         self.input.click.assert_called_once()
         self.on("IN_BATTLE")
-        self.assertEqual(self.a.deck[-1],(5,"troops","event_cookie"))
+        self.on("IN_BATTLE");self.on("IN_BATTLE")
+        self.assertEqual(self.a.deck,[(5,"troops","event_cookie")])
         self.on("IN_BATTLE")
         self.input.click.assert_called_with(437,670,cancelled=unittest.mock.ANY)
         self.v.selected.return_value=True
@@ -208,6 +212,23 @@ class AttackTests(unittest.TestCase):
         self.on("IN_BATTLE")
         self.input.click.assert_called_with(160,220,cancelled=unittest.mock.ANY)
         self.assertEqual(self.a.drops,10)
+
+    def test_final_scan_uses_new_slot_and_does_not_repeat_sent_drop(self):
+        self.a.active=True
+        self.a.points=[(160,220)]
+        self.a.deck=[(0,"troops","event_ramrider")]
+        self.a.card=1
+        self.a.unresolved_cards.add(("troops","event_ramrider"))
+        self.v.remaining_cards.return_value=[(1,"troops","event_ramrider",6)]
+        self.v.troop_count.return_value=6
+        self.v.known.return_value=True
+        self.v.selected.return_value=False
+        self.on("IN_BATTLE")
+        self.input.click.assert_not_called()
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.deck,[(1,"troops","event_ramrider")])
+        self.on("IN_BATTLE")
+        self.v.select_position.assert_called_once_with(1,"troops","event_ramrider")
 
     def test_unconfirmed_event_troop_does_not_click(self):
         self.a.active=True;self.a.deck=[];self.a.points=[(160,220)]
@@ -279,6 +300,7 @@ class AttackTests(unittest.TestCase):
         self.v.reward_target.return_value=((665,346),"event_yeti")
         self.on("POPUP");self.on("POPUP",advance=1.7);self.on("POPUP")
         self.input.click.assert_called_with(665,346,cancelled=unittest.mock.ANY)
+        self.a.army_scanned=True
         for _ in range(3):
             self.on("BATTLE_RESULT")
         self.on("HOME")
@@ -384,6 +406,14 @@ class AttackTests(unittest.TestCase):
         self.input.click.assert_called_once_with(160,220,cancelled=unittest.mock.ANY)
         self.v.known.assert_called_once_with(1,"troops","dragon")
 
+    def test_home_event_dismisses_without_claiming_or_searching(self):
+        self.on("HOME_EVENT_DISMISS")  # Also clear this with manual rewards enabled.
+        self.on("HOME_EVENT_DISMISS")
+        self.input.click.assert_called_once_with(430,535,cancelled=unittest.mock.ANY)
+        self.assertEqual(self.a.started,0)
+        self.on("HOME"); self.on("HOME")
+        self.input.click.assert_called_with(64,675,cancelled=unittest.mock.ANY)
+
     def test_clear_star_bonus_before_opening_battle(self):
         self.a.reward_currency=True
         self.on("STAR_BONUS_CLAIM")
@@ -434,6 +464,7 @@ class AttackTests(unittest.TestCase):
         self.enter()
         self.a.deck=[(0,"troops","dragon")]
         self.a.card=self.a.verified_troops=1
+        self.a.army_scanned=True
         self.on("BATTLE_RESULT")
         self.on("CHEST_OPENING");self.on("CHEST_OPENING")
         self.on("CHEST_SKIP_CONFIRM");self.on("CHEST_SKIP_CONFIRM")
@@ -526,7 +557,7 @@ class AttackTests(unittest.TestCase):
         self.assertEqual(v.deck(),[(1,"troops","dragon"),(0,"heroes","barbarian_king")])
 
 
-    def test_reward_prefers_currency_then_uses_recognized_troop_if_full(self):
+    def test_reward_prefers_recognized_troop_then_available_currency(self):
         v=Screen()
         v.gray=np.zeros((732,860),np.uint8)
         def put(name,x,y):
@@ -536,10 +567,10 @@ class AttackTests(unittest.TestCase):
             return x+w//2,y+h//2
         wood=put("currency",120,465)
         troop=put("battle_reward_troop_frost_yeti",570,443)
-        self.assertEqual(v.reward_target(),((wood[0],wood[1]-55),None))
-        put("full",130,265)
         self.assertEqual(v.reward_target(),((troop[0],troop[1]-100),"event_yeti"))
         v.gray[430:520,550:775]=0
+        self.assertEqual(v.reward_target(),((wood[0],wood[1]-55),None))
+        put("full",130,265)
         self.assertIsNone(v.reward_target())
 
     def test_reward_skips_troop_without_a_deployment_portrait(self):
@@ -768,6 +799,17 @@ class ImgXmlCardTests(unittest.TestCase):
         self.assertIn((4,"heroes","warden"),screen.deck())
 
 class P53AttackBarReplayTests(unittest.TestCase):
+    def test_live_ram_rider_x6_is_still_available_at_final_scan(self):
+        from pathlib import Path
+        import cv2
+        screen=Screen()
+        path=Path(__file__).resolve().parents[1]/"docs/evidence/p5_3/battle_08/army_final_visible.png"
+        bar=cv2.imread(str(path))
+        self.assertIsNotNone(bar)
+        screen.bgr=np.pad(bar,((629,5),(0,0),(0,0)))
+        screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
+        self.assertIn((1,"troops","event_ramrider",6),screen.remaining_cards(set()))
+
     def test_bright_map_under_empty_slots_is_not_an_unknown_card(self):
         from pathlib import Path
         import cv2

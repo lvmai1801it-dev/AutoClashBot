@@ -124,6 +124,10 @@ class Screen:
             and self.hit("battle_damage", threshold=.92)
         ):
             return "IN_BATTLE"
+        # This shop announcement also leaves the HOME buttons visible underneath.
+        if (self.hit("home_event_title", (225,410,635,470), .94)
+                and self.hit("home_event_dismiss", (355,510,506,560), .94)):
+            return "HOME_EVENT_DISMISS"
         # Star Bonus leaves both HOME anchors visible under its overlay.
         if self.hit("star_bonus_title", threshold=.92) and self.hit("star_bonus_claim", threshold=.92):
             return "STAR_BONUS_CLAIM"
@@ -245,7 +249,7 @@ class Screen:
             return False
         return dashed(range(636,642)) and dashed(range(718,725))
 
-    def deck(self):
+    def deck(self, *, allow_empty=False):
         began = perf_counter()
         cards=[]
         for i,x in enumerate(CARD_X):
@@ -274,10 +278,22 @@ class Screen:
                     cards.append((i,"unknown",f"slot {i+1}"))
                 continue
             cards.append((i,role,name))
-        if not cards:
+        if not cards and not allow_empty:
             raise RuntimeError("Chưa nhận ra quân trong thanh triển khai.")
         log.info("AttackBar ms=%.2f", (perf_counter()-began)*1000)
         return sorted(cards,key=lambda c:("troops","heroes","spells","unknown").index(c[1]))
+
+    def remaining_cards(self, verified_heroes):
+        cards = []
+        for i,role,name in self.deck(allow_empty=True):
+            if role == "heroes":
+                if name in verified_heroes or not self.remaining(i):
+                    continue
+                count = None if self.hero_health(i) else 1
+            else:
+                count = self.troop_count(i) if role != "unknown" else None
+            cards.append((i,role,name,count))
+        return cards
 
     def known(self,i,role,name):
         return any(self._portrait(i,art)>=(.84 if stem.endswith("__imgxml") else .72)
@@ -295,32 +311,24 @@ class Screen:
 
     def reward_target(self):
         # Chỉ bấm vùng thân thẻ đã đối chiếu từ UI compact, không bấm nhãn ở chân thẻ.
-        slots=((95,291),(325,540),(550,775))
-        full_currency=False
+        slots = [(left,right) for left,right in ((95,291),(325,540),(550,775))
+                 if not self.locate("full",(left,228,right,321),.86)]
+        troops = [(name, name.removeprefix("battle_reward_troop_"))
+                  for name in sorted(self.templates) if name.startswith("battle_reward_troop_")]
         for left,right in slots:
-            box=(left,412,right,515)
-            currency=self.locate("currency",box,.86) or self.locate("currency_compact",box,.89)
-            if currency is None:
-                continue
-            if self.locate("full",(left,228,right,321),.86) is None:
-                return (currency[0],currency[1]-55), None
-            full_currency=True
-        if not full_currency:
-            return None
+            for name, troop in troops:
+                troop = "event_yeti" if troop == "frost_yeti" else "event_" + troop
+                if any(self._unit_art("troops",troop)) and (hit := self.locate(name,(left,402,right,530),.87)):
+                    return (hit[0],hit[1]-100), troop
         for left,right in slots:
-            if self.locate("full",(left,228,right,321),.86):
-                continue
-            for name in sorted(self.templates):
-                if name.startswith("battle_reward_troop_"):
-                    troop = name.removeprefix("battle_reward_troop_")
-                    troop = "event_yeti" if troop == "frost_yeti" else "event_" + troop
-                    if any(self._unit_art("troops", troop)) and (hit := self.locate(name,(left,402,right,530),.87)):
-                        return (hit[0],hit[1]-100), troop
-        # Full Rock: prefer deployable event troops. A verified free resource
-        # is safe when the remaining event choice (e.g. Santa's Surprise) is unsupported.
-        for left,right in slots:
-            if not self.locate("full",(left,228,right,321),.86):
-                hit = self.locate("battle_reward_dark_elixir",(left,402,right,530),.93)
+            box = left,412,right,515
+            hit = self.locate("currency",box,.86) or self.locate("currency_compact",box,.89)
+            if hit:
+                return (hit[0],hit[1]-55), None
+        # Match the full Dark Elixir label before its Elixir suffix, in any card.
+        for resource in ("dark_elixir","elixir","gold"):
+            for left,right in slots:
+                hit = self.locate("battle_reward_"+resource,(left,402,right,530),.94)
                 if hit:
                     return (hit[0],hit[1]-95), None
         return None

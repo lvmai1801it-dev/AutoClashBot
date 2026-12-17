@@ -11,7 +11,8 @@ from vision.deployment import spread_spell_point
 
 log = logging.getLogger("coc.ATTACK")
 CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
-CHEST_ACTIONS = {
+HOME_ACTIONS = {
+    "HOME_EVENT_DISMISS": ((430, 535), "Dismiss home event announcement", ("HOME",)),
     "STAR_BONUS_CLAIM": ((430, 540), "Nhận quà Star Bonus", (CHEST_WAIT_SKIP, "CHEST_OPENING", "CHEST_SKIP_CONFIRM")),
     "CHEST_OPENING": ((804, 560), "Bỏ qua hiệu ứng mở rương", ("CHEST_SKIP_CONFIRM", "HOME")),
     "CHEST_SKIP_CONFIRM": ((534, 443), "Xác nhận nhận quà rương", ("HOME",)),
@@ -53,6 +54,10 @@ class Attack:
         self.pending = None
         self.menu_attempts = 0
         self.retry_card = None
+        self.army_scanned = False
+        self.rescans = 0
+        self.verified_heroes = set()
+        self.unresolved_cards = set()
         self.hwnd = None
         self.deck = self.deck_probe = self.selected_card = None
         self.popup_absent = 0
@@ -76,9 +81,9 @@ class Attack:
         log.info("%s | frame %d", name, frame.id)
 
     def _skip_card(self, reason):
-        self.degraded = True
         self.selected_card = None
-        slot = self.deck[self.card][0]
+        slot,role,name = self.deck[self.card]
+        self.unresolved_cards.add((role,name))
         log.warning("Skipped army slot %d: %s",slot+1,reason)
         self.vision.save_army_sample(slot)
         self.card += 1
@@ -104,6 +109,14 @@ class Attack:
             return False
         if state == "POPUP":
             self.selected_card = None
+            if self.active and self.deck is not None and self.vision.popup == "reward":
+                if self.pending and self.pending.name in ("Chọn ô quân", "Thả quân"):
+                    if self.pending.name == "Thả quân" and self.card < len(self.deck):
+                        self.unresolved_cards.add(self.deck[self.card][1:])
+                    self.pending = None
+                self.card = len(self.deck)
+                self.army_scanned = False
+                self.deck_probe = None
             if self.vision.popup not in ("reward","reward_end"):
                 raise RuntimeError("Mất kết nối hoặc cần tải lại; dừng an toàn, không tự đăng nhập.")
             self.popup_absent=0
@@ -165,7 +178,7 @@ class Attack:
         self.reward_probe = None
         self.reward_unverified = False
         if self.pending and self.pending.name == "Mở Battle thường" and (
-            state == CHEST_WAIT_SKIP or state in CHEST_ACTIONS
+            state == CHEST_WAIT_SKIP or state in HOME_ACTIONS
         ):
             # Return Home can briefly expose Battle before a queued chest appears.
             self.pending = None
@@ -204,7 +217,7 @@ class Attack:
                         if state != "HOME" or tick-self.since < .5:
                             return False
                     self.vision.save_reward_stall("battle-menu")
-                elif any(p.name == action[1] for action in CHEST_ACTIONS.values()):
+                elif any(p.name == action[1] for action in HOME_ACTIONS.values()):
                     self.vision.save_reward_stall()
                 raise RuntimeError(f"Không xác minh được {p.name}; không gửi lại.")
             else:
@@ -214,9 +227,9 @@ class Attack:
                 self.vision.save_reward_stall()
                 raise RuntimeError("Nút Skip của rương chưa xuất hiện; không bấm khi chưa xác minh.")
             return False
-        if state in CHEST_ACTIONS and (not self.active or self.results):
-            if self.reward_currency:
-                xy, name, next_states = CHEST_ACTIONS[state]
+        if state in HOME_ACTIONS and (not self.active or self.results):
+            if self.reward_currency or state == "HOME_EVENT_DISMISS":
+                xy, name, next_states = HOME_ACTIONS[state]
                 self._send(frame, cancelled, xy, name, lambda s: s in next_states,
                            30 if state == "STAR_BONUS_CLAIM" else 12)
             return False
@@ -251,6 +264,10 @@ class Attack:
             self.started += 1
             log.info("Search budget reserved: %d/%s (Find)", self.started, self.limit)
             self.degraded = False
+            self.army_scanned = False
+            self.rescans = 0
+            self.verified_heroes.clear()
+            self.unresolved_cards.clear()
             self.zoomed = False
             self.zoom_probe = None
             self.rage_used.clear()
@@ -264,13 +281,15 @@ class Attack:
                 self.engaged_at = tick
             self._deploy(state,frame,cancelled)
         elif state == "BATTLE_RESULT" and self.active:
-            if (self.event_reward or not self.deck or not self.verified_troops
-                    or self.card < len(self.deck)):
+            if (self.event_reward or not self.army_scanned or not self.verified_troops
+                    or self.unresolved_cards or self.card < len(self.deck or ())):
                 self.degraded = True
                 log.warning("Incomplete deployment: verified troops=%d, slots=%d/%d, pending event=%s",
                             self.verified_troops,self.card,len(self.deck or ()),bool(self.event_reward))
+                log.warning("Final army scan complete=%s; unresolved=%s",
+                            self.army_scanned,sorted(self.unresolved_cards))
             self.results = True
-            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in CHEST_ACTIONS,18)
+            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in HOME_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
             if tick-self.since > {"SEARCHING":60,"LOADING":20,"UNKNOWN":8}[state]:
                 raise RuntimeError(f"{state} quá thời hạn; không bấm khi chưa xác minh màn hình.")
@@ -307,9 +326,10 @@ class Attack:
             name, deadline, previous = self.event_reward
             slots = self.vision.event_slots(name)
             if len(slots) == 1 and slots == previous:
-                card = (slots[0], "troops", name)
-                if card not in self.deck[self.card:]:
-                    self.deck.append(card)
+                self.card = len(self.deck)
+                self.deck_probe = None
+                self.army_scanned = False
+                self.rescans = 0
                 self.event_reward = None
                 log.info("Đã xác minh lính sự kiện %s ở ô %d sau popup.", name, slots[0]+1)
             elif self.clock() >= deadline:
@@ -320,6 +340,8 @@ class Attack:
                 self.event_reward = (name, deadline, slots)
             return
         if self.deck is not None and self.card >= len(self.deck):
+            if state == "IN_BATTLE" and not self.army_scanned:
+                self._scan_army()
             return
         if not self.loot_ok:
             if state != "OPPONENT_FOUND":
@@ -409,6 +431,7 @@ class Attack:
                 return
             self.count_unread_since = None
             if count == 0:
+                self.unresolved_cards.discard((role,name))
                 self.card += 1
                 return
         if role == "heroes" and self.vision.hero_health(i):
@@ -458,6 +481,7 @@ class Attack:
                     self.verified_troops += (role == "troops")
                     log.info("Verified %s slot=%d x%d -> x%d at %s", name,i+1,old,remaining,pt)
                     if remaining == 0:
+                        self.unresolved_cards.discard((role,name))
                         self.card += 1
                     return True
                 return False
@@ -470,6 +494,8 @@ class Attack:
             if health_frame == self.last_id:
                 return False
             self.card += 1
+            self.verified_heroes.add(name)
+            self.unresolved_cards.discard((role,name))
             log.info("Verified deployed hero health bar: %s slot=%d at %s",name,i+1,pt)
             return True
         def can_retry(state):
@@ -484,3 +510,27 @@ class Attack:
         log.info("Thả %s từ ô %d tại %s", name,i+1,pt)
         self._send(frame,cancelled,pt,"Thả quân",deployed,3,
                    can_retry=can_retry if role=="troops" else None)
+
+
+    def _scan_army(self):
+        began = perf_counter_ns()
+        cards = self.vision.remaining_cards(self.verified_heroes)
+        log.debug("Final Army Scan ms=%.2f: %s",(perf_counter_ns()-began)/1e6,cards)
+        if cards != self.deck_probe:
+            self.deck_probe = cards
+            return
+        self.deck_probe = self.selected_card = None
+        self.unresolved_cards.difference_update((role,name) for _,role,name,count in cards if count == 0)
+        left = [c for c in cards if c[3] != 0]
+        retry = [c[:3] for c in left if c[3] is not None
+                 and (c[1] != "spells" or self.vision.spell_points)]
+        if retry and self.rescans < 2:
+            self.rescans += 1
+            self.deck, self.card = retry, 0
+            log.info("Final Army Scan recovery %d: %s",self.rescans,left)
+            return
+        self.army_scanned = True
+        if left:
+            self.degraded = True
+            log.warning("Final Army Scan found remaining or unreadable slots: %s",left)
+            self.vision.save_reward_stall("remaining-army")
