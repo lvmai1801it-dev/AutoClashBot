@@ -33,7 +33,7 @@ class StorageScan:
         """Lấy mẫu mới khi Resume, không gửi lại thao tác còn chờ."""
         self.probe = None
         self.attempts = 0
-        self.sent = now()
+        self.next_read = self.sent = now()
 
     def _send(self, phase, point, cancelled):
         """Ghi trạng thái trước khi gửi click guest để không bấm trùng khi Resume."""
@@ -78,6 +78,9 @@ class StorageScan:
             if popup:
                 self._send("closing_initial", DISMISS, cancelled)
                 return False
+            if now() < self.next_read:
+                return False
+            self.next_read = now() + .25
             start = perf_counter()
             reading = self.vision.home_resources()
             log.debug("HOME OCR session=%s frame=%d capture_ms=%.3f total_ms=%.3f values=%s",
@@ -87,15 +90,22 @@ class StorageScan:
                       for k,v in reading.items()}
             self.attempts += 1
             self.probe = reading
-            if all(v is not None for v in stable.values()) or self.attempts >= 3:
+            visible = sum(v is not None for v in stable.values())
+            if visible == len(stable) or (visible and self.attempts >= 3):
+                first = not values
                 values.update(stable)
                 if any(v is None for v in stable.values()):
                     log.warning("HOME có tài nguyên chưa xác minh: %s", stable)
                 self.vision.resource_evidence(frame.started_ns, stable)
-                log.debug("Builder/Lab/Pet: %s", self.vision.builder_status())
+                if first:
+                    log.info("Builder/Lab/Pet: %s", self.vision.builder_status())
                 self.todo = [key for key in STORAGE_ROWS if values.get(f"{key}_max") is None]
                 log.debug("HOME Max session=%s pending=%s", self.session.id[:8], self.todo)
                 self.phase = "ready"
+            elif now()-self.sent > 5:
+                values.update(stable)
+                self.vision.resource_evidence(frame.started_ns, stable)
+                raise RuntimeError("HOME chưa xác minh được HUD; không bấm xuyên lớp phủ.")
             return False
 
         if self.phase == "ready":
@@ -129,7 +139,8 @@ class StorageScan:
                 self.vision.resource_evidence(frame.started_ns, values, key)
                 self._send("closing", DISMISS, cancelled)
             else:
-                # Nếu HUD sạch, kết thúc lượt thử mà không bấm lại icon chưa rõ kết quả.
+                # Không biết click đã đến game hay chưa: bỏ phần Max còn thiếu lượt này.
+                self.todo.clear()
                 self.phase = "ready"
         else:
             self.probe = value
