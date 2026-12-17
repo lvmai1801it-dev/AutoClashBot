@@ -22,9 +22,12 @@ Nếu tự tìm MEMUC không được, đặt `AUTOCLASH_MEMUC` thành đường
 set "AUTOCLASH_MEMU_INDEX=2"
 run.bat --observe
 run.bat --storage --debug-log --evidence-dir "%TEMP%\AutoClashBot-OCR"
+run.bat --attack --max-battles 0 --debug-log
 ```
 
-Chạy từng lệnh riêng và nhấn **S** để bắt đầu. `run.bat` không tham số chỉ chụp ảnh; `--observe` nhận diện mà không bấm. `--storage` đọc số hiện tại và sức chứa tối đa của Gold, Elixir, Dark Elixir tại HOME bằng các bảng thông tin miễn phí, không tìm trận. Số không đọc được không được xem là 0. Phiên đọc sức chứa kết thúc sau một chu kỳ; muốn đọc lại, nhấn S để mở phiên mới. Thêm `--auto-start` nếu muốn chạy một chu kỳ rồi tự thoát.
+Chạy từng lệnh riêng và nhấn **S** để bắt đầu. `run.bat` không tham số chỉ chụp ảnh; `--observe` nhận diện mà không bấm. `--storage` đọc số hiện tại và sức chứa tối đa của Gold, Elixir, Dark Elixir tại HOME bằng các bảng thông tin miễn phí, không tìm trận. Số không đọc được không được xem là 0. Phiên `--storage` kết thúc sau một chu kỳ; muốn đọc lại, nhấn S để mở phiên mới. Có thể dùng `--storage --auto-start` để chạy một chu kỳ rồi tự thoát.
+
+`--attack --max-battles 0` kiểm tra OCR tích hợp qua luồng Battle nhưng không nạp ONNX, không bấm mở menu/tìm trận hoặc thả quân. Bot chỉ tự bấm vào bảng thông tin tài nguyên tại HOME và chờ trong cùng phiên cho đến khi dừng. Khi game trở lại HOME từ Battle Menu, bot đọc lại số hiện tại, dùng lại Max còn hợp lệ.
 
 | Phím | Thao tác |
 | --- | --- |
@@ -34,11 +37,11 @@ Chạy từng lệnh riêng và nhấn **S** để bắt đầu. `run.bat` khôn
 | T | Stop: kết thúc phiên, không tắt MEmu |
 | Q / Ctrl+C | Thoát |
 
-Battle là chế độ riêng, chỉ chạy khi đã được phép tìm trận. Cần model ONNX 3 lớp đã xác minh, đặt ngoài repo: `run.bat --attack --model "D:\models\deploy_zone.onnx" --max-battles 2`. Số 2 chỉ là ví dụ; cả Find và Next đều tính vào giới hạn tìm đối thủ. Bot không dùng Gems, không chạy Ranked. Có thể dùng `--manual-rewards` để tự chọn thưởng. Xem `run.bat --help` cho các tham số đang hỗ trợ.
+Battle là chế độ riêng, chỉ chạy khi đã được phép tìm trận. Cần model ONNX 3 lớp đã xác minh, đặt ngoài repo: `run.bat --attack --model "D:\models\deploy_zone.onnx" --max-battles 2`. Số 2 chỉ là ví dụ; cả Find và Next đều tính vào giới hạn tìm đối thủ. Bot đọc tài nguyên đầu phiên và khi về làng trước khi tiếp tục; Pause/Resume giữ Max đã xác minh, Stop rồi Start tạo phiên và dữ liệu mới. Bot không dùng Gems, không chạy Ranked. Có thể dùng `--manual-rewards` để tự chọn thưởng. Xem `run.bat --help` cho các tham số đang hỗ trợ.
 
 ## Nhật ký và lỗi thường gặp
 
-- **DebugLog**: thêm `--debug-log` để bật chi tiết trên console và `coc_core.log`. **DebugLogImg**: chỉ bật khi có `--evidence-dir <thư mục>`; giữ dữ liệu thô riêng tư.
+- **DebugLog**: thêm `--debug-log` để bật chi tiết trên console và `coc_core.log`. Kết quả HOME ghi một lần mỗi lượt đọc: số hiện tại / Max, phần trăm khi đủ dữ liệu và `N/A` khi chưa xác minh. **DebugLogImg**: chỉ bật khi có `--evidence-dir <thư mục>`; lưu crop HUD, ROI và bảng Max. Giữ dữ liệu thô riêng tư.
 - **Không thấy MEmu / sai index**: kiểm tra game đã mở và giá trị từ `memuc listvms`.
 - **Sai kích thước / ảnh đen**: xác nhận client game là 860×732, MEmu không bị thu nhỏ và game hiển thị bình thường. Không cố tiếp tục bằng frame cũ.
 - **OCR chưa xác minh hoặc popup lạ**: kiểm tra màn hình và log, không bấm đoán. Chạy lại tại HOME sau khi tình trạng đã rõ.

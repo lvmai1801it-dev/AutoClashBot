@@ -1,0 +1,38 @@
+time_ict,observed_event
+15:02:26.658,Bắt đầu phiên 556c5d9b
+15:02:26.715,Màn hình: HOME
+15:02:27.500,Mở Max gold session=556c5d9b frame=431163073227500
+15:02:28.756,Mở Max elixir session=556c5d9b frame=431164254616000
+15:02:30.205,Mở Max dark session=556c5d9b frame=431165630290300
+15:02:30.397,Max dark frame=431166262690300 ocr_ms=7.932 open_ms=656.000
+15:02:30.972,[HOME] Resources updated session=556c5d9b frame=431166851301600
+15:02:31.702,RUNNING → PAUSED
+15:02:42.347,PAUSED → RUNNING
+15:03:05.173,Màn hình: ATTACK_MENU
+15:03:06.068,Màn hình: HOME
+15:03:06.695,[HOME] Resources updated session=556c5d9b frame=431202582840900
+15:03:07.560,Màn hình: ATTACK_MENU
+15:03:08.442,Màn hình: HOME
+15:03:09.177,[HOME] Resources updated session=556c5d9b frame=431205071535600
+15:03:10.220,Màn hình: ATTACK_MENU
+15:03:11.092,Màn hình: HOME
+15:03:11.731,[HOME] Resources updated session=556c5d9b frame=431207627759200
+15:03:38.176,Kết thúc phiên 556c5d9b89a84a919cc5cb6ed81642db | Vòng hoàn thành: 464 | Lỗi: 0 | Thời gian: 71.516 giây
+15:03:39.240,Bắt đầu phiên 3d11a41d
+15:03:39.283,Màn hình: HOME
+15:03:40.119,Mở Max gold session=3d11a41d frame=431235676997700
+15:03:40.774,RUNNING → PAUSED
+15:03:52.311,PAUSED → RUNNING
+15:03:52.882,Mở Max elixir session=3d11a41d frame=431248373042700
+15:03:54.123,Mở Max dark session=3d11a41d frame=431249612120300
+15:03:54.419,RUNNING → PAUSED
+15:04:12.081,PAUSED → RUNNING
+15:04:12.265,Max dark frame=431268146129200 ocr_ms=7.073 open_ms=187.000
+15:04:12.998,[HOME] Resources updated session=3d11a41d frame=431268891720800
+15:04:16.196,Kết thúc phiên 3d11a41d866044e0901fc085a01494a6 | Vòng hoàn thành: 48 | Lỗi: 0 | Thời gian: 36.953 giây
+15:04:26.000,Bắt đầu phiên a22df32a
+15:04:26.917,Mở Max gold session=a22df32a frame=431282438617500
+15:04:28.073,Mở Max elixir session=a22df32a frame=431283631187300
+15:04:29.204,Mở Max dark session=a22df32a frame=431284748770200
+15:04:30.010,[HOME] Resources updated session=a22df32a frame=431285907909600
+15:04:30.012,Kết thúc phiên a22df32a21f444fa9d10834b1740409a | Vòng hoàn thành: 19 | Lỗi: 0 | Thời gian: 4.016 giây

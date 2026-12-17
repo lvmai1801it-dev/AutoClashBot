@@ -32,6 +32,10 @@ Rust thử nghiệm Device/Capture, input và OCR trên nhánh `rust-migration` 
 
 Đọc 3 số hiện tại và 3 sức chứa tại HOME, không Find. MEmu 860×732: 30/30 phép đọc hiện tại trên 10 frame; 12/12 Max trong 4 chu kỳ có ảnh, Pause/Resume giữa popup Dark Max và Stop/Start đọc lại được. Python là production duy nhất; nhánh Rust đã lưu hai tip vào bundle xác minh trước khi xóa. [Nghiệm thu và ảnh P6.1](evidence/p6_1/validation_report.md).
 
+## P6.1.1 — Đưa OCR tài nguyên vào luồng chính
+
+Dùng một đường đọc HOME và dùng chung `StorageScan` với Battle. Lưu sáu giá trị vào Session, cập nhật số hiện tại khi về làng và chỉ mở lại Max còn thiếu hoặc đã mất xác minh. Thêm `--attack --max-battles 0` để kiểm tra tích hợp không nạp ONNX và không gửi thao tác Battle. Không mở rộng OCR đối thủ hay đổi tài khoản trong phiên. MEmu thật: 30/30 số khớp ảnh; ba lần Battle Menu → HOME cùng phiên không mở lại Max. Pause/Resume giữ popup đang đọc; Stop/Start đọc Max lại. Chưa test sau trận đánh thật. [Báo cáo P6.1.1](evidence/p6_1_1/validation_report.md).
+
 [plan]: https://github.com/lvmai1801it-dev/AutoClashBot/blob/4423d79df723b3784f90e6a515ad690103bef954/Ke_hoach_A_Core_v1.3.md
 [m2]: https://github.com/lvmai1801it-dev/AutoClashBot/blob/4423d79df723b3784f90e6a515ad690103bef954/docs/M2_Device_Validation_Report.md
 [m3]: https://github.com/lvmai1801it-dev/AutoClashBot/blob/4423d79df723b3784f90e6a515ad690103bef954/docs/M3_Screen_Capture_Report.md

@@ -10,7 +10,7 @@
 | Chụp ảnh | [`device/capture.py`](../device/capture.py) `Capture.prepare()`, `grab()`, `close()`; điểm bắt `EmptyFrameError` ở `main.py` |
 | Input MEmu | [`device/input.py`](../device/input.py) `GuestInput.click()`, `zoom_out()`, `_guest()`; giữ callback hủy và kiểm tra capture |
 | OCR glyph/ROI | [`vision/OCR_Clash_Bot.py`](../vision/OCR_Clash_Bot.py) `AutoItOcr.read()`, `profile()`; [`vision/ocr_regions.py`](../vision/ocr_regions.py) `read_region()`; [`assets/OcrSamples/`](../assets/OcrSamples) |
-| OCR tài nguyên HOME, popup Max | [`features/storage.py`](../features/storage.py) `StorageScan.step()`; [`vision/screen.py`](../vision/screen.py) `Screen.home_resources()`, `storage_capacity()` |
+| OCR tài nguyên HOME, popup Max | [`features/storage.py`](../features/storage.py) `StorageScan.step()`; [`vision/screen.py`](../vision/screen.py) `Screen.home_resources()`, `storage_popups()`, `storage_capacity()`; `Session.resources` lưu số theo phiên |
 | Nhận diện cảnh | [`vision/screen.py`](../vision/screen.py) `Screen.read()`, `locate()`, `MARKS`; xác nhận trên frame thực tế có đủ các mốc UI |
 | Hero / số lượng thẻ | `Screen.deck()`, `hero_health()`, `troop_count()`, `remaining_cards()`; [`features/deploy.py`](../features/deploy.py) `deploy_card()`, `scan_army()` |
 | Điểm Rage | [`vision/deployment.py`](../vision/deployment.py) `plan_deployment()`, `rage_line()`, `spread_spell_point()`; đối chiếu mặt nạ và điểm thực tế |
@@ -24,10 +24,17 @@
 2. Khi sai số, đối chiếu ảnh gốc, ROI, glyph và profile đang chọn. Xem định dạng TXT qua `AutoItOcr._load()` và file hiện có. Chỉ bổ sung glyph từ ảnh thật nếu cắt ROI/định dạng profile vẫn chưa giải quyết được. Không nới ngưỡng để ép ra số hoặc suy số 0 khi nhận diện thất bại.
 3. Ghi ngắn phạm vi tọa độ/threshold: màn nào, vùng nào, kích thước 860×732, căn cứ thay đổi (nếu có). Dùng docstring tiếng Việt để nói điều kiện, dữ liệu trả về, ngoại lệ và thao tác gửi vào game; không chép lại từng dòng.
 
+## Luồng OCR HOME tích hợp
+
+- Đọc và sửa ROI HOME ở `Screen.home_resources()` và `HOME_RESOURCE_ROIS`; không thêm bộ ROI thứ hai cho `Screen.resources(enemy=False)`. Gems và OCR loot đối thủ giữ đường riêng.
+- `main.py` cấp cùng `StorageScan` cho phiên `--storage` hoặc `Attack`. Đọc/đóng popup dùng các pha trong `StorageScan.step()`; cờ hoàn tất mới cho phép gửi thao tác Battle. `Attack.step()` giao lại quyền đọc khi về HOME từ một màn rời làng đã xác minh, không vì popup Max vừa đóng.
+- Hiện tại và Max cùng nằm trong `Session.resources`. Sau khi cập nhật mà giá trị không xác minh được, để `None`, không dùng số cũ như số mới. `left_home()` cho đọc lại số hiện tại nhưng giữ Max; `invalidate()` bỏ cả hai khi mất xác minh; Stop/Start tạo Session mới. Không xóa Max chỉ vì Pause/Resume.
+- Với log, tìm `[HOME] Resources updated` và các dòng `Mở Max` theo cùng session. DebugLog thêm kết quả OCR, thời gian chụp/đọc và danh sách Max còn thiếu. DebugLogImg lưu crop HOME/ROI và bảng Max, không lưu ảnh desktop.
+
 ## Xác minh sau thay đổi
 
 - `git status` trước khi sửa, `git diff --check` và rà diff trước khi bàn giao. Không cộng thay đổi không liên quan vào commit.
-- Chạy đúng chế độ qua `run.bat` trên MEmu thật. Với OCR tài nguyên thì chạy `--storage` tại HOME; không Find, không mua/nâng cấp/tiêu Gems. Đối chiếu độc lập số nhìn thấy trên game với OCR từng mẫu. Chụp mới khi xác nhận kết quả sau sửa.
+- Chạy đúng chế độ qua `run.bat` trên MEmu thật. Với OCR độc lập chạy `--storage` tại HOME. Với OCR tích hợp chạy `--attack --max-battles 0` không cần model; khi kiểm tra refresh, đối chiếu lần tự đọc HOME sau một lượt mở menu miễn phí rồi quay về trong cùng phiên. Kiểm tra log không mở lại Max và ghi rõ đây không phải Return Home sau trận thật. Không Find, không mua/nâng cấp/tiêu Gems. Đối chiếu độc lập số nhìn thấy trên game với OCR từng mẫu. Chụp mới khi xác nhận kết quả sau sửa.
 - Để điều tra lỗi, xem dòng log quanh chuyển cảnh và hành động đang chờ xác minh; so crop trước/sau, số OCR, HWND, thời điểm và commit đã chạy. Giữ ảnh lỗi thật để replay; kết quả replay không thay kiểm thử thật. Khi đo hiệu năng, ghi cỡ mẫu, median/P95/max và điều kiện foreground/background.
 - Các bài test Python cũ trong [`tests/`](../tests) là di sản kỹ thuật; không dựa vào chúng để nghiệm thu tính năng mới và không tạo thêm mock. Nghiệm thu liên quan tới input cần kiểm tra không chiếm chuột hoặc ép focus và ghi riêng phần chưa quan sát.
 - Báo cáo/ảnh an toàn đặt cùng [`docs/evidence/`](evidence). Chỉ commit crop cần thiết và CSV đã bỏ dữ liệu thật không liên quan; không commit file model, ảnh desktop, toàn màn game, log thô hoặc dữ liệu tài khoản.
