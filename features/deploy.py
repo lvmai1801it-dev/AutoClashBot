@@ -60,23 +60,7 @@ def deploy(battle, state, frame, cancelled):
         battle.vision.evidence(battle.started, "army_classified", ARMY_BAR,
                              labels=[(i, name) for i,_,name in deck])
         log.info("Thanh quân: %s", ", ".join(name for _,_,name in battle.deck))
-        log.info("OCR tài nguyên đối thủ: %s", battle.vision.resources(enemy=True))
     deploy_card(battle, frame, cancelled)
-
-
-def check_loot(loot, loot_min, mode):
-    """Trả ACCEPT, REJECT hoặc UNREADABLE chỉ từ số đã xác minh của tài nguyên bật."""
-    checks = [None if loot.get(key) is None else loot[key] >= minimum
-              for key, minimum in loot_min.items() if minimum]
-    if not checks:
-        return "ACCEPT"
-    if mode == "or":
-        if True in checks:
-            return "ACCEPT"
-        return "UNREADABLE" if None in checks else "REJECT"
-    if False in checks:
-        return "REJECT"
-    return "UNREADABLE" if None in checks else "ACCEPT"
 
 
 def zoom_ready(battle, state, cancelled):

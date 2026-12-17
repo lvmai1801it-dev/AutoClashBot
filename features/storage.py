@@ -4,7 +4,7 @@ import logging
 from time import perf_counter
 
 from system.clock import now
-from vision.screen import STORAGE_ROWS
+from vision.resources import STORAGE_ROWS
 
 log = logging.getLogger("coc.STORAGE")
 DISMISS = (516, 18)  # Điểm ngoài HUD xác minh trên MEmu 860×732.

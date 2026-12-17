@@ -139,3 +139,35 @@ def spread_spell_point(points, placed):
         return max(points, key=lambda p: max(hypot(p[0]-x,p[1]-y) for x,y in points), default=None)
     return max((p for p in points if p not in placed),
                key=lambda p: min(hypot(p[0]-x,p[1]-y) for x,y in placed), default=None)
+
+
+def resource_hits(screen, cls):
+    """Tìm cụm máy khai thác bằng mẫu có mask, lọc theo vùng làng và loại điểm cô lập."""
+    roi=cv2.resize(screen.bgr,(430,366),interpolation=cv2.INTER_AREA)[72:268,42:406]
+    centers=[]
+    for name,patch,mask in screen.collector_patterns:
+        h,w=patch.shape[:2]
+        costs=cv2.matchTemplate(roi,patch,cv2.TM_SQDIFF_NORMED,mask=mask)
+        costs[~np.isfinite(costs)]=4
+        for _ in range(3):
+            score,_,(x,y),_=cv2.minMaxLoc(costs)
+            if score > .090:
+                break
+            px,py=round((42+x+w/2)*2),round((72+y+h/2)*2)
+            costs[max(0,y-10):y+11,max(0,x-10):x+11]=4
+            if (cls[py-8:py+9,px-8:px+9]==1).mean()> .61:
+                centers.append((score,px,py,name))
+    kept=[]
+    for item in sorted(centers):
+        _,x,y,_=item
+        if all((x-u)**2+(y-v)**2>26**2 for _,u,v,_ in kept):
+            kept.append(item)
+    # Một match cô lập không đủ tin cậy để đổi hướng toàn bộ quân.
+    return [a for a in kept if any(25**2<(a[1]-b[1])**2+(a[2]-b[2])**2<180**2 for b in kept)]
+
+def drop_points(screen):
+    """Dùng frame và ONNX để lập điểm thả quân, giữ riêng các điểm phép thường và Rage."""
+    if screen.zone is None:
+        raise RuntimeError("Thiếu deploy_zone.onnx; không suy đoán tọa độ thả quân.")
+    points, screen.spell_points, screen.rage_points = plan_deployment(screen.zone, screen.bgr, screen.resource_hits)
+    return points

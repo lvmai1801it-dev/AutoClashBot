@@ -1,0 +1,115 @@
+"""Chọn đối thủ, đọc loot hai frame và điều phối Find/Next có hạn mức."""
+import logging
+from time import perf_counter_ns
+
+import numpy as np
+
+log = logging.getLogger("coc.ATTACK")
+
+
+def check_loot(loot, loot_min, mode):
+    """Trả ACCEPT, REJECT hoặc UNREADABLE chỉ từ số đã xác minh của tài nguyên bật."""
+    checks = [None if loot.get(key) is None else loot[key] >= minimum
+              for key, minimum in loot_min.items() if minimum]
+    if not checks:
+        return "ACCEPT"
+    if mode == "or":
+        if True in checks:
+            return "ACCEPT"
+        return "UNREADABLE" if None in checks else "REJECT"
+    if False in checks:
+        return "REJECT"
+    return "UNREADABLE" if None in checks else "ACCEPT"
+
+
+def search_step(battle, frame, state, tick, cancelled):
+    """Xác minh loot trước khi cho đánh; chỉ Next hoặc thoát ngay trong nhánh trinh sát."""
+    if battle._wait_for_action(state, frame, tick):
+        return False
+    if state == "HOME" and battle.scout_exit:
+        if battle.storage and not battle.storage.step(frame, cancelled, home_verified=True):
+            return False
+        seen = len(battle.scout_maps)
+        log.info("[SEARCH] HOME searches_started=%d opponents_seen=%d "
+                 "ocr_verified=%d ocr_unreadable=%d deployment=0 ocr_result=%s",
+                 battle.started, seen, battle.ocr_verified, seen - battle.ocr_verified,
+                 "VERIFIED" if battle.ocr_verified == battle.started == battle.limit else "PARTIAL")
+        return True
+    if state == "BATTLE_RESULT" and battle.scout_exit:
+        battle._send(frame,cancelled,battle.vision.return_button,"Search Return Home",lambda s:s=="HOME",18)
+        return False
+    if state == "IN_BATTLE" and not battle.scout_exit:
+        # Nếu hết đồng hồ trinh sát, chỉ bấm nút thoát xác minh từ UI; không chạm thanh quân.
+        end=battle.vision.locate("battle_surrender", (13,537,126,609), .93)
+        if end:
+            battle.scout_exit = True
+            battle._send(frame,cancelled,end,"Search exit unexpected battle",
+                       lambda s:s in ("BATTLE_RESULT","HOME"),12)
+            return False
+    if state in ("POPUP","IN_BATTLE") or tick-battle.search_sent > 60:
+        battle.vision.save_reward_stall("search-state")
+        raise RuntimeError(f"Trinh sát: không xác minh được tiến trình ({state}); không triển khai quân.")
+    if battle.scout_exit or state != "OPPONENT_FOUND":
+        battle.loot_probe = None
+        return False
+    buttons = battle.vision.scout_buttons()
+    if not buttons or not battle.vision.scout_clear():
+        battle.loot_probe = None
+        return False
+    stamp = battle.vision.camera_stamp().astype(np.int16)
+    if any(np.abs(stamp-old).mean() < 12 for old in battle.scout_maps):
+        battle.loot_probe = None
+        return False
+    if battle.loot_since is None:
+        battle.loot_since = tick
+    began = perf_counter_ns()
+    loot = battle.vision.resources(enemy=True)
+    duration = (perf_counter_ns()-began)/1e6
+    verified = {key: value if battle.loot_probe and battle.loot_probe.get(key) == value else None
+                for key, value in loot.items()}
+    battle.loot_probe = loot
+    decision = check_loot(verified, battle.loot_min, battle.loot_mode)
+    stable = all(value is not None for value in verified.values())
+    # Search Only giữ số ở các ô lọc để đối chiếu cả AND và OR; ô tắt không chặn quyết định.
+    enabled = [key for key, minimum in battle.loot_min.items() if minimum]
+    missing_sample = battle.search_only and any(verified.get(key) is None for key in (enabled or loot))
+    if (decision == "UNREADABLE" or missing_sample) and tick-battle.loot_since < 4:
+        battle.scout_retries += 1
+        return False
+    number = len(battle.scout_maps) + 1
+    battle.vision.scout_evidence(number, verified, duration)
+    if cancelled():
+        return False
+    battle.scout_maps.append(stamp)
+    battle.ocr_verified += int(stable)
+    log.info("[SEARCH] Opponent %02d/%d frame=%d loot=%s ocr_ms=%.3f load_ms=%.1f retries=%d "
+             "status=%s decision=%s mode=%s min=%s",
+             number,battle.limit,frame.id,verified,duration,(battle.loot_since-battle.search_sent)*1000,
+             battle.scout_retries,"VERIFIED" if stable else "UNREADABLE",
+             decision,battle.loot_mode,battle.loot_min)
+    if decision == "ACCEPT" and not battle.search_only:
+        battle.loot_ok = True
+    elif battle.started < battle.limit and battle.vision.scout_next_cost_is_gold(buttons[0]):
+        next_opponent(battle,frame,cancelled,tick,buttons[0])
+    else:
+        if battle.started < battle.limit:
+            log.warning("Search Next không xác minh được phí Gold; chỉ thoát, không tìm thêm.")
+        battle.scout_exit = True
+        battle.search_sent = tick
+        battle._send(frame,cancelled,buttons[1],"Search End Battle",
+                   lambda s:s in ("BATTLE_RESULT","HOME"),12)
+    return False
+
+
+def next_opponent(battle, frame, cancelled, tick, point):
+    """Gửi một Next đã xác minh UI; đợi bản đồ mới đã rõ trước khi đọc OCR."""
+    if battle.pending or battle.started >= battle.limit:
+        return
+    battle.started += 1
+    battle.search_sent = tick
+    battle.scout_retries = 0
+    log.info("Search budget reserved: %d/%s (Next)", battle.started, battle.limit)
+    battle._reset_battle()
+    battle._send(frame,cancelled,point,"Search Next",
+               lambda s:s=="OPPONENT_FOUND" and battle.vision.scout_buttons() and battle.vision.scout_clear()
+               and np.abs(battle.vision.camera_stamp().astype(np.int16)-battle.scout_maps[-1]).mean()>=12,12)
