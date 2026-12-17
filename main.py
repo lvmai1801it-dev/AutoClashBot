@@ -1,3 +1,4 @@
+"""Điểm vào console Windows: đọc cấu hình, ghép các thành phần và chạy một chế độ đã chọn."""
 import argparse
 from dataclasses import replace
 import logging
@@ -14,14 +15,16 @@ from system.logger import configure
 
 MAX_EMPTY_FRAMES = 3
 def input_for(device: Device, lifecycle: Lifecycle) -> GuestInput:
+    """Tạo điều khiển MEMUC guest input, chỉ cho phép gửi lệnh khi Lifecycle đang RUNNING."""
     return GuestInput(device, lambda: lifecycle.status is Status.RUNNING)
 
 def main(argv=()) -> int:
+    """Kiểm tra tham số, mở phiên console Windows và điều phối chụp, nhận diện hoặc thao tác cho đến khi thoát."""
     parser = argparse.ArgumentParser(description="AutoClashBot 860x732")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--observe", action="store_true", help="Chỉ nhận diện; không gửi thao tác")
     mode.add_argument("--attack", action="store_true", help="Chạy Battle thường trên tài khoản đang mở")
-    mode.add_argument("--storage", action="store_true", help="Đọc sức chứa và Builder ở làng; không đánh")
+    mode.add_argument("--storage", action="store_true", help="Đọc tài nguyên và sức chứa ở làng; không đánh")
     parser.add_argument("--auto-start", action="store_true", help="Start once; exit on Stop, completion or error")
     parser.add_argument("--debug-log", action="store_true", help="Enable extra diagnostics (DebugLog)")
     parser.add_argument("--evidence-dir", type=Path, help="Enable image diagnostics in this folder (DebugLogImg)")
@@ -44,13 +47,14 @@ def main(argv=()) -> int:
         print("Hãy chạy run.bat trong cửa sổ console Windows.")
         return 2
 
-    if args.auto_start and (not args.attack or args.max_battles is None):
-        parser.error("--auto-start requires --attack and --max-battles")
+    if args.auto_start and not (args.storage or (args.attack and args.max_battles is not None)):
+        parser.error("--auto-start requires --storage or bounded --attack")
     import msvcrt
     auto_start = args.auto_start
     exit_code = 0
 
     def read_key() -> str:
+        """Đọc phím không chặn; ở chế độ tự chạy, phát Start một lần và thoát theo kết quả phiên."""
         nonlocal auto_start, exit_code
         if auto_start:
             auto_start = False
@@ -95,6 +99,7 @@ def main(argv=()) -> int:
             return 2
 
     def prepare_device() -> bool:
+        """Xác minh lại render và bộ đệm trước Start hoặc Resume, làm mới dữ liệu tạm của tính năng."""
         nonlocal empty_frames
         try:
             capture.prepare(device.check().render)
@@ -108,6 +113,7 @@ def main(argv=()) -> int:
         return True
 
     def capture_step(cancelled=None) -> None:
+        """Chụp một frame hợp lệ và chuyển cho tính năng của phiên; dừng khi tính năng báo hoàn thành."""
         nonlocal empty_frames, feature, feature_session
         try:
             hwnd = device.check().render
@@ -141,6 +147,7 @@ def main(argv=()) -> int:
                 lifecycle.stop()
 
     def stop_device() -> None:
+        """Nhả bộ đệm ảnh và tham chiếu MEmu, không tắt game hay trình giả lập."""
         nonlocal empty_frames
         empty_frames = 0
         try:
