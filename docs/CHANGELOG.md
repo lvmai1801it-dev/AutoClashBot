@@ -36,6 +36,12 @@ Rust thử nghiệm Device/Capture, input và OCR trên nhánh `rust-migration` 
 
 Dùng một đường đọc HOME và dùng chung `StorageScan` với Battle. Lưu sáu giá trị vào Session, cập nhật số hiện tại khi về làng và chỉ mở lại Max còn thiếu hoặc đã mất xác minh. Thêm `--attack --max-battles 0` để kiểm tra tích hợp không nạp ONNX và không gửi thao tác Battle. Không mở rộng OCR đối thủ hay đổi tài khoản trong phiên. MEmu thật: 30/30 số khớp ảnh; ba lần Battle Menu → HOME cùng phiên không mở lại Max. Pause/Resume giữ popup đang đọc; Stop/Start đọc Max lại. Chưa test sau trận đánh thật. [Báo cáo P6.1.1](evidence/p6_1_1/validation_report.md).
 
+## P6.2 — OCR đối thủ không đánh
+
+Thêm `--search-only` để dò OCR trong số lượt Find/Next đã được phép, không nạp ONNX và không triển khai quân. Kiểm tra nút trinh sát, phí Gold, trạng thái mây và đối thủ trùng; xử lý ROI loot có huy hiệu x2. Giữ Battle Menu 11,047 giây rồi về HOME là ca kiểm tra hồi quy: trước bản sửa, đồng hồ timeout OCR tính cả thời gian chưa đọc màn làng. Sửa để chỉ bắt đầu tính khi thực sự đọc, không tăng timeout, và bỏ mẫu dở nếu frame rời HOME.
+
+Trên MEmu thật, một phiên cùng SHA `bb5717e`: 1 Find + 9 Next, 10 đối thủ khác nhau, 30/30 số Gold/Elixir/Dark Elixir khớp đối chiếu bằng mắt, tự về HOME, không triển khai quân. Cả 193 mẫu quan sát của đợt có Find/Next đều là foreground; chưa nghiệm thu Find/Next chạy nền ở đợt này. [Báo cáo P6.2](evidence/p6_2/validation_report.md).
+
 [plan]: https://github.com/lvmai1801it-dev/AutoClashBot/blob/4423d79df723b3784f90e6a515ad690103bef954/Ke_hoach_A_Core_v1.3.md
 [m2]: https://github.com/lvmai1801it-dev/AutoClashBot/blob/4423d79df723b3784f90e6a515ad690103bef954/docs/M2_Device_Validation_Report.md
 [m3]: https://github.com/lvmai1801it-dev/AutoClashBot/blob/4423d79df723b3784f90e6a515ad690103bef954/docs/M3_Screen_Capture_Report.md

@@ -11,6 +11,7 @@
 | Input MEmu | [`device/input.py`](../device/input.py) `GuestInput.click()`, `zoom_out()`, `_guest()`; giữ callback hủy và kiểm tra capture |
 | OCR glyph/ROI | [`vision/OCR_Clash_Bot.py`](../vision/OCR_Clash_Bot.py) `AutoItOcr.read()`, `profile()`; [`vision/ocr_regions.py`](../vision/ocr_regions.py) `read_region()`; [`assets/OcrSamples/`](../assets/OcrSamples) |
 | OCR tài nguyên HOME, popup Max | [`features/storage.py`](../features/storage.py) `StorageScan.step()`; [`vision/screen.py`](../vision/screen.py) `Screen.home_resources()`, `storage_popups()`, `storage_capacity()`; `Session.resources` lưu số theo phiên |
+| OCR đối thủ / Next an toàn | [`features/attack.py`](../features/attack.py) `Attack._search()`, `_next()`; [`vision/screen.py`](../vision/screen.py) `scout_buttons()`, `scout_clear()`, `scout_next_cost_is_gold()`, `enemy_loot_rois()`, `scout_evidence()` |
 | Nhận diện cảnh | [`vision/screen.py`](../vision/screen.py) `Screen.read()`, `locate()`, `MARKS`; xác nhận trên frame thực tế có đủ các mốc UI |
 | Hero / số lượng thẻ | `Screen.deck()`, `hero_health()`, `troop_count()`, `remaining_cards()`; [`features/deploy.py`](../features/deploy.py) `deploy_card()`, `scan_army()` |
 | Điểm Rage | [`vision/deployment.py`](../vision/deployment.py) `plan_deployment()`, `rage_line()`, `spread_spell_point()`; đối chiếu mặt nạ và điểm thực tế |
@@ -29,11 +30,13 @@
 - Đọc và sửa ROI HOME ở `Screen.home_resources()` và `HOME_RESOURCE_ROIS`; không thêm bộ ROI thứ hai cho `Screen.resources(enemy=False)`. Gems và OCR loot đối thủ giữ đường riêng.
 - `main.py` cấp cùng `StorageScan` cho phiên `--storage` hoặc `Attack`. Đọc/đóng popup dùng các pha trong `StorageScan.step()`; cờ hoàn tất mới cho phép gửi thao tác Battle. `Attack.step()` giao lại quyền đọc khi về HOME từ một màn rời làng đã xác minh, không vì popup Max vừa đóng.
 - Hiện tại và Max cùng nằm trong `Session.resources`. Sau khi cập nhật mà giá trị không xác minh được, để `None`, không dùng số cũ như số mới. `left_home()` cho đọc lại số hiện tại nhưng giữ Max; `invalidate()` bỏ cả hai khi mất xác minh; Stop/Start tạo Session mới. Không xóa Max chỉ vì Pause/Resume.
+- Timeout OCR HOME tính từ frame đầu tiên thực sự được đọc, không tính thời gian chờ màn chính mở sau Start. Khi đang đọc mà frame rời HOME, `suspend_ocr()` bỏ lượt đọc dở nhưng giữ trạng thái popup chờ và Max.
 - Với log, tìm `[HOME] Resources updated` và các dòng `Mở Max` theo cùng session. DebugLog thêm kết quả OCR, thời gian chụp/đọc và danh sách Max còn thiếu. DebugLogImg lưu crop HOME/ROI và bảng Max, không lưu ảnh desktop.
 
 ## Xác minh sau thay đổi
 
 - `git status` trước khi sửa, `git diff --check` và rà diff trước khi bàn giao. Không cộng thay đổi không liên quan vào commit.
+- Với Search Only, chỉ chạy `run.bat --search-only --max-battles N --auto-start` nếu N lượt dò đã được phép (thay N bằng số thật). Dùng `--debug-log --evidence-dir <thư mục>` để đối chiếu frame, OCR từng dòng, thời gian tải, các lần thử lại và ảnh crop. Không dùng `--attack` để kiểm thử chỉ OCR. Kiểm tra Find + Next không quá N, không có deploy, đối thủ không trùng, số khớp ảnh, tự về HOME và Max không bị mở lại trong cùng phiên. Log `[SEARCH]` và crop chỉ hỗ trợ đối chiếu; số mắt đọc từ ảnh mới là đối chứng.
 - Chạy đúng chế độ qua `run.bat` trên MEmu thật. Với OCR độc lập chạy `--storage` tại HOME. Với OCR tích hợp chạy `--attack --max-battles 0` không cần model; khi kiểm tra refresh, đối chiếu lần tự đọc HOME sau một lượt mở menu miễn phí rồi quay về trong cùng phiên. Kiểm tra log không mở lại Max và ghi rõ đây không phải Return Home sau trận thật. Không Find, không mua/nâng cấp/tiêu Gems. Đối chiếu độc lập số nhìn thấy trên game với OCR từng mẫu. Chụp mới khi xác nhận kết quả sau sửa.
 - Để điều tra lỗi, xem dòng log quanh chuyển cảnh và hành động đang chờ xác minh; so crop trước/sau, số OCR, HWND, thời điểm và commit đã chạy. Giữ ảnh lỗi thật để replay; kết quả replay không thay kiểm thử thật. Khi đo hiệu năng, ghi cỡ mẫu, median/P95/max và điều kiện foreground/background.
 - Các bài test Python cũ trong [`tests/`](../tests) là di sản kỹ thuật; không dựa vào chúng để nghiệm thu tính năng mới và không tạo thêm mock. Nghiệm thu liên quan tới input cần kiểm tra không chiếm chuột hoặc ép focus và ghi riêng phần chưa quan sát.

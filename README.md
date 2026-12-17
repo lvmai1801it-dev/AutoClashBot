@@ -39,6 +39,17 @@ Chạy từng lệnh riêng và nhấn **S** để bắt đầu. `run.bat` khôn
 
 Battle là chế độ riêng, chỉ chạy khi đã được phép tìm trận. Cần model ONNX 3 lớp đã xác minh, đặt ngoài repo: `run.bat --attack --model "D:\models\deploy_zone.onnx" --max-battles 2`. Số 2 chỉ là ví dụ; cả Find và Next đều tính vào giới hạn tìm đối thủ. Bot đọc tài nguyên đầu phiên và khi về làng trước khi tiếp tục; Pause/Resume giữ Max đã xác minh, Stop rồi Start tạo phiên và dữ liệu mới. Bot không dùng Gems, không chạy Ranked. Có thể dùng `--manual-rewards` để tự chọn thưởng. Xem `run.bat --help` cho các tham số đang hỗ trợ.
 
+## Chỉ dò OCR đối thủ, không đánh
+
+Chỉ dùng khi đã được phép dùng Gold tìm đối thủ. `--search-only` không nạp model ONNX, không thả quân/phép, không bật tự nhận thưởng. Đặt `--max-battles` thành số lượt dương đã được phép; lượt Find và các lần Next đều tính vào số này.
+
+```bat
+set "AUTOCLASH_MEMU_INDEX=2"
+run.bat --search-only --max-battles 10 --auto-start --debug-log --evidence-dir "%TEMP%\AutoClashBot-Scout"
+```
+
+Số 10 là ví dụ; thay cả index và giới hạn cho phù hợp. Bỏ `--auto-start` nếu muốn nhấn S để bắt đầu. Bot ghi Gold, Elixir và Dark Elixir trên màn trinh sát đã xác minh. Chỉ bấm Next khi đọc được trạng thái và xác nhận phí bằng Gold; hết giới hạn hoặc không xác minh phí thì thoát về làng. Khi bật DebugLogImg, chỉ lưu crop tài nguyên đối thủ và ROI số.
+
 ## Nhật ký và lỗi thường gặp
 
 - **DebugLog**: thêm `--debug-log` để bật chi tiết trên console và `coc_core.log`. Kết quả HOME ghi một lần mỗi lượt đọc: số hiện tại / Max, phần trăm khi đủ dữ liệu và `N/A` khi chưa xác minh. **DebugLogImg**: chỉ bật khi có `--evidence-dir <thư mục>`; lưu crop HUD, ROI và bảng Max. Giữ dữ liệu thô riêng tư.
