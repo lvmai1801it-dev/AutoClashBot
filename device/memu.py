@@ -8,7 +8,7 @@ from tempfile import TemporaryFile
 from dataclasses import dataclass
 from pathlib import Path
 
-from device.window import Windows
+from device.window import MinimizedWindow, Windows
 
 log = logging.getLogger("coc.DEVICE")
 
@@ -146,11 +146,13 @@ class Device:
         self.memuc = self.instance = self.window = None
 
     def check(self):
-        """Kiểm tra lại HWND đang giữ, tìm lại đúng instance nếu mất render và trả cửa sổ hợp lệ."""
+        """Kiểm tra HWND và tìm đúng instance; chỉ thử lại một lần khi MEMUC quá hạn."""
         if self.window is not None:
             try:
                 self.window = self.windows.validate(self.window, self.instance.pid)
                 return self.window
+            except MinimizedWindow:
+                raise
             except RuntimeError:
                 self.window = None
                 log.warning("Cửa sổ MEmu không còn hợp lệ; xác minh lại đúng instance một lần.")
@@ -162,17 +164,19 @@ class Device:
         try:
             instances = list_instances(self.memuc)
         except DiscoveryTimeout:
-            if self.instance is None:
-                raise
-            log.warning("Pinned MEmu discovery timed out; one read-only retry.")
+            log.warning("MEMUC discovery timed out; one read-only retry.")
             try:
                 instances = list_instances(self.memuc)
             except DiscoveryTimeout as timeout:
                 pinned = self.instance
+                if pinned is None:
+                    raise
                 # Like MyBot, try native window lookup without restarting the guest.
                 # No MEMUC identity update is possible: require the exact pinned main.
                 try:
                     window = self.windows.resolve(pinned.pid, pinned.main_hwnd)
+                except MinimizedWindow:
+                    raise
                 except (OSError, RuntimeError):
                     raise timeout from None
                 if window.main != pinned.main_hwnd:
@@ -187,7 +191,28 @@ class Device:
             raise RuntimeError(f"Instance index {vm.index} đã đổi tên; không tự chuyển máy ảo.")
         if self.windows is None:
             self.windows = Windows()
-        window = self.windows.resolve(vm.pid, vm.main_hwnd)
+        try:
+            window = self.windows.resolve(vm.pid, vm.main_hwnd)
+        except MinimizedWindow:
+            self.instance = vm
+            raise
         self.instance, self.window = vm, window
         log.info("Giả lập đã sẵn sàng: %s (index %d, PID %d).", vm.name, vm.index, vm.pid)
+        return window
+
+    def restore_main(self, main):
+        """Xác nhận HWND là cửa sổ chính đã ghim của instance MEMUC."""
+        vm = self.instance
+        pinned = self.window.main if self.window else vm.main_hwnd if vm else None
+        if not vm or main != pinned:
+            raise RuntimeError("Cannot restore a main HWND outside the pinned MEmu instance.")
+        return self.windows.show_background(main, vm.pid)
+
+    def reacquire(self, main):
+        """Tìm lại render sau restore; không chấp nhận đổi HWND chính hay instance."""
+        self.windows.background(main, self.instance.pid)
+        window = self.windows.resolve(self.instance.pid, main)
+        if window.main != main:
+            raise RuntimeError("MEmu main HWND changed during recovery.")
+        self.window = window
         return window

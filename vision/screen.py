@@ -138,6 +138,9 @@ class Screen:
             and self.hit("battle_damage", threshold=.92)
         ):
             return "IN_BATTLE"
+        if (self.hit("home_welcome_title", (273,151,590,194), .94)
+                and self.hit("home_welcome_okay", (385,514,494,570), .94)):
+            return "HOME_WELCOME"
         # This shop announcement also leaves the HOME buttons visible underneath.
         if (self.hit("home_event_title", (225,410,635,470), .94)
                 and self.hit("home_event_dismiss", (355,510,506,560), .94)):

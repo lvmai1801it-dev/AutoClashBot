@@ -3,6 +3,7 @@ import argparse
 from dataclasses import replace
 import logging
 import sys
+from time import perf_counter
 from pathlib import Path
 
 from core.lifecycle import Lifecycle, Status
@@ -10,6 +11,7 @@ from core.loop import run_loop
 from device.capture import Capture, EmptyFrameError
 from device.input import GuestInput
 from device.memu import Device
+from device.window import MinimizedWindow
 from system.config import Config
 from system.logger import configure
 
@@ -94,6 +96,7 @@ def main(argv=()) -> int:
     capture = Capture()
     capture_log = logging.getLogger("coc.CAPTURE")
     empty_frames = 0
+    restore = None
     feature = feature_session = vision = controller = None
     if args.observe or search or args.storage:
         try:
@@ -111,6 +114,9 @@ def main(argv=()) -> int:
         nonlocal empty_frames
         try:
             capture.prepare(device.check().render)
+        except MinimizedWindow:
+            # Defer restore to the cancellable run loop, including on Resume.
+            pass
         except (OSError, RuntimeError) as error:
             capture.close()
             capture_log.error("%s", error)
@@ -120,14 +126,52 @@ def main(argv=()) -> int:
             feature.fresh()
         return True
 
+    def begin_restore(main):
+        """Chỉ xếp hàng một lần restore; giữ Session, ngân sách và thao tác chờ."""
+        nonlocal restore
+        foreground = device.restore_main(main)
+        restore = (main, foreground, perf_counter() + 4, False)
+        capture.close()
+        if feature is not None:
+            feature.fresh()
+            if not args.storage and feature.pending:
+                feature.pending.can_retry = None
+                feature.menu_attempts = 0
+        capture_log.info("MEmu minimized: main=0x%X foreground=0x%X; input blocked.", main, foreground)
+
     def capture_step(cancelled=None) -> None:
         """Chụp một frame hợp lệ và chuyển cho tính năng của phiên; dừng khi tính năng báo hoàn thành."""
-        nonlocal empty_frames, feature, feature_session
+        nonlocal empty_frames, feature, feature_session, restore
+        if cancelled and cancelled():
+            return
         try:
-            hwnd = device.check().render
-            if hwnd != capture.hwnd:
-                empty_frames = 0
-            frame = capture.grab(hwnd)
+            if restore:
+                main, foreground, deadline, lowered = restore
+                if perf_counter() >= deadline:
+                    raise RuntimeError("MEmu background restore timed out; no input retry.")
+                device.windows.background(main, device.instance.pid)
+                device.windows.require_visible(main)
+                if not lowered:
+                    device.windows.lower_background(main, device.instance.pid)
+                    restore = (main, foreground, deadline, True)
+                    return
+                try:
+                    window = (device.reacquire(main) if capture.hwnd is None else
+                              device.windows.validate(device.window, device.instance.pid))
+                    frame = capture.grab(window.render)
+                except (OSError, RuntimeError) as error:
+                    # Renderer can reappear a tick later than the main HWND.
+                    capture_log.debug("Waiting for recovered renderer: %s", error)
+                    return
+            else:
+                hwnd = device.check().render
+                if hwnd != capture.hwnd:
+                    empty_frames = 0
+                frame = capture.grab(hwnd)
+        except MinimizedWindow as error:
+            if not restore:
+                begin_restore(error.main)
+            return
         except EmptyFrameError as error:
             empty_frames += 1
             if empty_frames == MAX_EMPTY_FRAMES:
@@ -138,6 +182,15 @@ def main(argv=()) -> int:
         except BaseException:
             capture.close()
             raise
+        if restore:
+            after = device.windows.background(main, device.instance.pid)
+            try:
+                device.windows.require_visible(main)
+            except MinimizedWindow:
+                return
+            capture_log.info("MEmu background restored: frame=%d time=%d foreground=0x%X→0x%X.",
+                             frame.id, frame.started_ns, foreground, after)
+            restore = None
         if empty_frames:
             empty_frames = 0
             capture_log.info("Đã nhận lại frame hợp lệ.")
@@ -151,15 +204,22 @@ def main(argv=()) -> int:
                                   reward_currency=not (args.manual_rewards or args.search_only), loot_min=loot_min,
                                   zoom_out=controller.zoom_out if battle_input else None, storage=storage,
                                   search_only=args.search_only, loot_mode=args.loot_mode))
-            if feature.step(frame, cancelled or (lambda: False)):
+            try:
+                done = feature.step(frame, cancelled or (lambda: False))
+            except MinimizedWindow as error:
+                if not cancelled or not cancelled():
+                    begin_restore(error.main)
+                return
+            if done:
                 if args.attack:
                     log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)
                 lifecycle.stop()
 
     def stop_device() -> None:
         """Nhả bộ đệm ảnh và tham chiếu MEmu, không tắt game hay trình giả lập."""
-        nonlocal empty_frames
+        nonlocal empty_frames, restore
         empty_frames = 0
+        restore = None
         try:
             capture.close()
         finally:
@@ -170,10 +230,7 @@ def main(argv=()) -> int:
         controller = input_for(device, lifecycle)
     try:
         interval = 125 if vision is not None else config.loop_interval_ms
-        if search or args.storage:
-            run_loop(lifecycle, capture_step, read_key, interval, cooperative=True)
-        else:
-            run_loop(lifecycle, capture_step, read_key, interval)
+        run_loop(lifecycle, capture_step, read_key, interval, cooperative=True)
     except KeyboardInterrupt:
         log.info("Đã nhận Ctrl+C")
     finally:

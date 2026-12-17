@@ -208,8 +208,9 @@ class GuestInput:
         ) as child:
             try:
                 while True:
-                    self._check_capture(current.render)
                     guard()
+                    device.windows.require_visible(current.main)
+                    self._check_capture(current.render)
                     status = child.poll()
                     if status is not None:
                         if status:

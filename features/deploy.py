@@ -73,6 +73,7 @@ def zoom_ready(battle, state, cancelled):
             battle.zoomed = True
             log.warning("Camera not verified: battle began before zoom.")
             return False
+        battle.zoom_probe = stamp, None, battle.clock() + .35
         battle.zoom_out(cancelled=cancelled)
         battle.zoom_probe = stamp, None, battle.clock() + .35
         log.info("Zoom out: waiting for a fresh scout frame.")

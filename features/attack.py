@@ -14,6 +14,7 @@ BATTLE_HUD = (0, 532, 860, 727)
 BATTLE_LIMIT = 225
 CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
 HOME_ACTIONS = {
+    "HOME_WELCOME": ((440, 540), "Dismiss welcome back notice", ("HOME",)),
     "HOME_EVENT_DISMISS": ((430, 535), "Dismiss home event announcement", ("HOME",)),
     "STAR_BONUS_CLAIM": ((430, 540), "Nhận quà Star Bonus", (CHEST_WAIT_SKIP, "CHEST_OPENING", "CHEST_SKIP_CONFIRM")),
     "CHEST_OPENING": ((804, 560), "Bỏ qua hiệu ứng mở rương", ("CHEST_SKIP_CONFIRM", "HOME")),
@@ -108,7 +109,7 @@ class Attack:
         if not self.controller or cancelled():
             return False
         # Giới hạn 0 không cho phép bất kỳ thao tác Battle nào, kể cả ở ARMY_CONFIRM.
-        if self.limit == 0 and state != "HOME":
+        if self.limit == 0 and state not in ("HOME", "HOME_WELCOME"):
             return False
         if self.active and (self.search_only or not self.loot_ok):
             return search_step(self, frame, state, tick, cancelled)
@@ -125,17 +126,14 @@ class Attack:
                                  if state == "BATTLE_RESULT" else (21, 695, 89, 719))
             self.recovering_at = None
             if state == "IN_BATTLE" and self.deck is not None:
-                self.card = len(self.deck)
-                self.deck_probe = self.selected_card = None
-                self.verified_hero_slots.clear()
-                self.army_scanned = False
+                self._resume_deployment()
         if state == CHEST_WAIT_SKIP and (not self.active or self.results):
             if self.reward_currency and tick-self.since > 75:
                 self.vision.save_reward_stall()
                 raise RuntimeError("Nút Skip của rương chưa xuất hiện; không bấm khi chưa xác minh.")
             return False
         if state in HOME_ACTIONS and (not self.active or self.results):
-            if self.reward_currency or state == "HOME_EVENT_DISMISS":
+            if self.reward_currency or state in ("HOME_EVENT_DISMISS", "HOME_WELCOME"):
                 xy, name, next_states = HOME_ACTIONS[state]
                 self._send(frame, cancelled, xy, name, lambda s: s in next_states,
                            30 if state == "STAR_BONUS_CLAIM" else 12)
@@ -262,6 +260,21 @@ class Attack:
             else:
                 return True
         return False
+
+    def _resume_deployment(self):
+        """Giữ ô đang chọn nếu frame mới vẫn xác minh đúng quân và số còn lại."""
+        self.deck_probe = None
+        self.verified_hero_slots.clear()
+        self.army_scanned = False
+        if self.card < len(self.deck):
+            slot, role, name = self.deck[self.card]
+            if (self.selected_card == (slot, role, name) and role in ("troops", "spells")
+                    and self.vision.selected(slot) and self.vision.known(slot, role, name)
+                    and (self.vision.troop_count(slot) or 0) > 0):
+                log.info("Battle recovery kept verified %s in selected slot %d.", name, slot+1)
+                return
+        self.card = len(self.deck)
+        self.selected_card = None
 
     def _wait_for_battle_screen(self, state, frame, tick):
         """Đợi màn hình trận thật sau chuyển cảnh và đánh dấu trận dở nếu chỉ thấy làng."""

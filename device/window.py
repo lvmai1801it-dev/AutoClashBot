@@ -25,6 +25,13 @@ class Window:
     origin: tuple[int, int] = (0, 0)
     dpi: int = 0
 
+class MinimizedWindow(RuntimeError):
+    """Cửa sổ đã xác minh nhưng bị thu nhỏ; chỉ Capture được phép phục hồi."""
+    def __init__(self, main):
+        super().__init__("MEmu is minimized.")
+        self.main = main
+
+
 class Windows:
     """Tra cứu và xác minh HWND bằng Win32, không chụp ảnh hoặc gửi input."""
     def __init__(self):
@@ -43,6 +50,9 @@ class Windows:
                 ("IsChild", w.BOOL, (w.HWND, w.HWND)),
                 ("IsWindowVisible", w.BOOL, (w.HWND,)),
                 ("IsIconic", w.BOOL, (w.HWND,)),
+                ("GetForegroundWindow", w.HWND, ()),
+                ("ShowWindowAsync", w.BOOL, (w.HWND, ct.c_int)),
+                ("SetWindowPos", w.BOOL, (w.HWND, w.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, w.UINT)),
                 ("GetClientRect", w.BOOL, (w.HWND, ct.POINTER(w.RECT))),
                 ("GetWindowRect", w.BOOL, (w.HWND, ct.POINTER(w.RECT))),
                 ("ClientToScreen", w.BOOL, (w.HWND, ct.POINTER(w.POINT))),
@@ -164,6 +174,7 @@ class Windows:
         """Tìm và xác minh cửa sổ chính, render từ PID và HWND gợi ý, rồi ghi thông tin hình học."""
         with self._physical_pixels():
             main = self._find_main(pid, hint)
+            self.require_visible(main)
             render, title, parent = self._find_render(main, pid)
             window = self._validate(Window(main, render, self._text(render), title, parent), pid)
         log.info(
@@ -174,6 +185,35 @@ class Windows:
         )
         return window
 
+    def require_visible(self, main):
+        """Từ chối thao tác khi cửa sổ đang thu nhỏ."""
+        if self._api.IsIconic(main):
+            raise MinimizedWindow(main)
+
+    def background(self, main, pid):
+        """Xác minh lại cửa sổ đã ghim và không thao tác khi MEmu đang foreground."""
+        if not self._owns_main(main, pid):
+            raise RuntimeError("MEmu main identity changed during background restore.")
+        foreground = self._api.GetForegroundWindow()
+        if not foreground or foreground == main:
+            raise RuntimeError("Cannot verify MEmu is in the background.")
+        return foreground
+
+    def show_background(self, main, pid):
+        """Yêu cầu bỏ thu nhỏ không kích hoạt cửa sổ; GUI đích xử lý bất đồng bộ."""
+        foreground = self.background(main, pid)
+        if self._api.IsIconic(main) and not self._api.ShowWindowAsync(main, 4):  # SW_SHOWNOACTIVATE
+            raise RuntimeError("Cannot show MEmu without activation.")
+        return foreground
+
+    def lower_background(self, main, pid):
+        """Đưa MEmu xuống dưới mà không di chuyển, đổi kích thước hoặc kích hoạt."""
+        self.background(main, pid)
+        self.require_visible(main)
+        # HWND_BOTTOM | SWP_ASYNCWINDOWPOS, NOACTIVATE, NOMOVE, NOSIZE
+        if not self._api.SetWindowPos(main, 1, 0, 0, 0, 0, 0x4013):
+            raise RuntimeError("Cannot lower MEmu without activation.")
+
     def validate(self, window: Window, pid: int) -> Window:
         """Xác minh lại đúng cặp HWND đã ghim và trả hình học mới mà không duyệt toàn cây."""
         with self._physical_pixels():
@@ -182,8 +222,10 @@ class Windows:
     def _validate(self, window, pid):
         """Kiểm PID, cây cha con, class, DPI và kích thước client 860×732 của render."""
         main, render, parent = window.main, window.render, window.render_parent
-        if (pid <= 0 or not self._owns_main(main, pid) or self._api.IsIconic(main)
-                or self._pid(render) != pid or not self._api.IsChild(main, render)
+        if pid <= 0 or not self._owns_main(main, pid):
+            raise RuntimeError("HWND chính MEmu không còn thuộc instance.")
+        self.require_visible(main)
+        if (self._pid(render) != pid or not self._api.IsChild(main, render)
                 or not self._api.IsWindowVisible(render)
                 or self._text(render) != window.render_class
                 or not QT_CLASS.fullmatch(window.render_class)):
