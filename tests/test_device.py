@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from core.lifecycle import Lifecycle, Status
-from device.memu import Device, Instance, find_memuc, list_instances, parse_instances, select_instance
+from device.memu import Device, DiscoveryTimeout, Instance, find_memuc, list_instances, parse_instances, select_instance
 from device.window import Window, Windows
 
 RUNNING = Instance(2, "Máy đang chạy", 854546, True, 18260)
@@ -224,6 +224,18 @@ class DeviceTests(unittest.TestCase):
         self.windows.resolve.assert_called_with(56, 55)
         self.assertEqual(self.device.instance, moved)
         self.assertEqual(self.list_instances.call_count, 2)
+
+    def test_pinned_rediscovery_retries_only_one_list_timeout(self):
+        self.device.check()
+        self.windows.validate.side_effect = RuntimeError("stale render")
+        self.list_instances.side_effect = [DiscoveryTimeout("timed out"), [RUNNING]]
+        with self.assertLogs("coc.DEVICE", level="WARNING"):
+            self.assertEqual(self.device.check(), self.window)
+        self.assertEqual(self.list_instances.call_count, 3)
+        self.list_instances.side_effect = DiscoveryTimeout("timed out again")
+        with self.assertLogs("coc.DEVICE", level="WARNING"), self.assertRaises(DiscoveryTimeout):
+            self.device.check()
+        self.assertEqual(self.list_instances.call_count, 5)
 
     def test_does_not_switch_instance_on_recovery(self):
         self.device.check()

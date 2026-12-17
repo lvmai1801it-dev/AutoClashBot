@@ -75,6 +75,10 @@ def parse_instances(output: str) -> list[Instance]:
         raise RuntimeError("Đầu ra MEMUC listvms sai định dạng hoặc trùng index.") from error
     return list(instances.values())
 
+class DiscoveryTimeout(RuntimeError):
+    pass
+
+
 def list_instances(memuc: Path) -> list[Instance]:
     try:
         # MEMUC can leave a child holding redirected pipe handles on Windows.
@@ -87,7 +91,7 @@ def list_instances(memuc: Path) -> list[Instance]:
             out.seek(0)
             raw = out.read()
     except subprocess.TimeoutExpired as error:
-        raise RuntimeError("MEMUC listvms quá thời hạn 1,5 giây.") from error
+        raise DiscoveryTimeout("MEMUC listvms quá thời hạn 1,5 giây.") from error
     except OSError as error:
         raise RuntimeError("Không chạy được MEMUC listvms.") from error
     if result.returncode:
@@ -144,7 +148,13 @@ class Device:
             log.info("Đang tìm MEmu.")
             self.memuc = find_memuc(self.memuc_path)
             log.info("Đã tìm thấy MEMUC.")
-        instances = list_instances(self.memuc)
+        try:
+            instances = list_instances(self.memuc)
+        except DiscoveryTimeout:
+            if self.instance is None:
+                raise
+            log.warning("Pinned MEmu discovery timed out; one read-only retry.")
+            instances = list_instances(self.memuc)
         log.info("Phát hiện %d máy ảo đang chạy.", sum(vm.running for vm in instances))
         pinned = self.instance
         vm = select_instance(instances, pinned.index if pinned else self.index)

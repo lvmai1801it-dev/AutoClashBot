@@ -33,13 +33,28 @@ def inner_points(cls, points, cx, cy):
     safe = cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8))
     out = []
     for x,y in points:
-        # Follow each troop lane into the base, without using the UI or the edge.
+        # Project along each troop lane into the base, outside the HUD.
         for t in (.28,.34,.42,.50,.58,.66,.74):
             a,b = round(x+(cx-x)*t),round(y+(cy-y)*t)
             if 86 <= a < 811 and 160 <= b < 535 and safe[b,a]:
                 if all((a-u)**2+(b-v)**2 >= 22**2 for u,v in out):
                     out.append((a,b))
-    return out
+    placed = []
+    for _ in range(4):
+        p = spread_spell_point(out, placed)
+        if p is None or any(hypot(p[0]-x,p[1]-y)<55 for x,y in placed):
+            break
+        placed.append(p)
+    if len(placed) == 4:
+        return out
+    # Stay in the approach lanes, but sample an interior band rather than only each centerline.
+    lanes = np.zeros_like(safe)
+    for x,y in points:
+        a = tuple(round(v+(c-v)*.12) for v,c in ((x,cx),(y,cy)))
+        b = tuple(round(v+(c-v)*.86) for v,c in ((x,cx),(y,cy)))
+        cv2.line(lanes, a, b, 1, 115)
+    return list(dict.fromkeys(out + [(x,y) for y in range(160,535,24) for x in range(86,811,24)
+                                    if lanes[y,x] and safe[y,x]]))
 
 
 def plan_deployment(zone, bgr, resource_hits):

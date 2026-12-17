@@ -746,6 +746,23 @@ class InactivityScreenTests(unittest.TestCase):
         self.assertEqual(screen.popup, "inactivity")
 
 class SpellGeometryTests(unittest.TestCase):
+    def test_rage_points_expand_inside_mask_when_lane_is_too_narrow(self):
+        from itertools import combinations
+        from math import dist
+        from vision.deployment import inner_points, spread_spell_point
+        cls = np.zeros((732,860), np.uint8)
+        cls[180:510,300:535] = 1
+        cls[235:260,470:530] = 2
+        candidates = inner_points(cls, [(568,330),(574,345),(566,365)], 445,350)
+        used = []
+        for _ in range(4):
+            point = spread_spell_point(candidates,used)
+            self.assertIsNotNone(point)
+            x,y = point
+            self.assertTrue(np.all(cls[y-14:y+15,x-14:x+15] == 1))
+            used.append(point)
+        self.assertGreaterEqual(min(dist(a,b) for a,b in combinations(used,2)),55)
+
     def test_spell_points_are_inside_and_clear_of_ui(self):
         cls = np.zeros((732,860), np.uint8)
         cls[200:460,280:590] = 1
