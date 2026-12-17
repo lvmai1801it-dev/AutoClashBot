@@ -38,9 +38,10 @@ def main(argv=()) -> int:
     loot_min = {"gold": args.min_gold, "elixir": args.min_elixir, "dark": args.min_dark}
     if any(v < 0 for v in loot_min.values()):
         parser.error("Ngưỡng loot không được âm.")
-    if args.max_battles is not None and args.max_battles < 1:
-        parser.error("--max-battles phải lớn hơn 0")
-    if args.attack and (not args.model or not args.model.is_file()):
+    if args.max_battles is not None and args.max_battles < 0:
+        parser.error("--max-battles không được âm")
+    battle_input = args.attack and args.max_battles != 0
+    if battle_input and (not args.model or not args.model.is_file()):
         parser.error("--attack cần --model trỏ tới deploy_zone.onnx đã xác minh")
 
     if sys.platform != "win32" or not sys.stdin.isatty():
@@ -92,7 +93,7 @@ def main(argv=()) -> int:
             from features.attack import Attack
             from features.storage import StorageScan
             from vision.screen import Screen
-            vision = Screen(args.model if args.attack else None)
+            vision = Screen(args.model if battle_input else None)
             vision.evidence_dir = args.evidence_dir
         except (ImportError, OSError, RuntimeError) as error:
             log.error("Không nạp được Vision M5: %s", error)
@@ -137,10 +138,11 @@ def main(argv=()) -> int:
         if vision is not None:
             if feature_session is not lifecycle.session:
                 feature_session = lifecycle.session
-                feature = (StorageScan(vision, controller) if args.storage else
+                storage = StorageScan(vision, controller, feature_session) if controller else None
+                feature = (storage if args.storage else
                            Attack(vision, controller, args.max_battles,
                                   reward_currency=not args.manual_rewards, loot_min=loot_min,
-                                  zoom_out=controller.zoom_out if args.attack else None))
+                                  zoom_out=controller.zoom_out if battle_input else None, storage=storage))
             if feature.step(frame, cancelled or (lambda: False)):
                 if args.attack:
                     log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)

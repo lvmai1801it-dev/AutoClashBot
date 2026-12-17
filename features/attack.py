@@ -34,10 +34,10 @@ class Pending:
 
 class Attack:
     """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
-    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None):
+    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None):
         """Khởi tạo trạng thái phiên, giới hạn tìm trận và các lựa chọn nhận thưởng, loot, zoom."""
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
-        self.zoom_out = zoom_out
+        self.zoom_out, self.storage = zoom_out, storage
         self.started = self.completed = self.partial = self.consecutive_skips = 0
         self.reward_currency = reward_currency
         self.loot_min = loot_min or {}
@@ -63,6 +63,8 @@ class Attack:
         self.count_unread_since = None
         self.rechecked_zone = False
         self.since = self.clock()
+        if self.storage:
+            self.storage.fresh()
 
     def _send(self, frame, cancelled, xy, name, verified, timeout, *, can_retry=None):
         # Ghi dấu trước I/O: timeout hoặc hủy có thể xảy ra sau khi DOWN đã đến.
@@ -79,6 +81,8 @@ class Attack:
         if self.hwnd is not None and frame.hwnd != self.hwnd:
             self.fresh()
             self.verified_hero_slots.clear()
+            if self.storage:
+                self.storage.invalidate()
             log.info("Render HWND reacquired; checking fresh state before any new action.")
         self.hwnd = frame.hwnd
         state = self.vision.read(frame)
@@ -86,9 +90,15 @@ class Attack:
         if self.screen != state:
             self.screen, self.since = state, tick
             log.info("Màn hình: %s", state)
-            if state == "HOME":
-                log.info("OCR tài nguyên làng: %s", self.vision.resources())
+            if self.storage:
+                if state in ("ATTACK_MENU", "BATTLE_RESULT"):
+                    self.storage.left_home()
+                elif not self.active and state == "LOADING":
+                    self.storage.invalidate()
         if not self.controller or cancelled():
+            return False
+        # Giới hạn 0 không cho phép bất kỳ thao tác Battle nào, kể cả ở ARMY_CONFIRM.
+        if self.limit == 0 and state != "HOME":
             return False
         if self._wait_for_battle_screen(state, frame, tick):
             return False
@@ -130,6 +140,10 @@ class Attack:
                     log.info("Hoàn thành trận số %d", self.completed)
                 self.active = self.results = False
                 self._reset_battle()
+            if self.storage and not self.storage.step(frame, cancelled, home_verified=True):
+                return False
+            if self.limit == 0:
+                return False
             if self.limit is not None and self.started >= self.limit:
                 return True
             if self.started and tick-self.since < .5:

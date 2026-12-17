@@ -13,3 +13,4 @@ class Session:
     last_iteration_ms: float = 0.0
     errors: int = 0
     last_error: str | None = None
+    resources: dict[str, int | None] = field(default_factory=dict)

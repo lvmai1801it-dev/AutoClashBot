@@ -1,4 +1,4 @@
-"""Đọc tài nguyên tại làng chính bằng popup HUD, không tìm trận hay mua."""
+"""Đọc tài nguyên HOME theo phiên, chỉ dùng popup HUD miễn phí."""
 
 import logging
 from time import perf_counter
@@ -11,41 +11,64 @@ DISMISS = (516, 18)  # Điểm ngoài HUD xác minh trên MEmu 860×732.
 
 
 class StorageScan:
-    """Một chu kỳ đọc số hiện tại và ba popup Max trên các frame mới."""
+    """Đọc HOME một lần mỗi lượt về làng, giữ Max đã xác minh trong Session."""
 
-    def __init__(self, vision, controller):
-        """Giữ kết quả và thao tác đang chờ riêng cho phiên hiện tại."""
-        self.vision, self.controller = vision, controller
-        self.current = self.probe = None
-        self.maxima = {}
+    def __init__(self, vision, controller, session):
+        """Dùng dict của Session làm nguồn lưu duy nhất cho current và Max."""
+        self.vision, self.controller, self.session = vision, controller, session
+        self.left_home()
+
+    def left_home(self):
+        """Khi xác minh đã rời làng, chuẩn bị lượt đọc tiếp theo nhưng giữ Max."""
         self.phase = "initial"
-        self.sent = now()
+        self.todo = []
+        self.fresh()
+
+    def invalidate(self):
+        """Bỏ cache khi render hoặc làng không còn xác minh được là cùng phiên."""
+        self.session.resources.clear()
+        self.left_home()
 
     def fresh(self):
-        """Sau Resume, đo lại từ frame mới mà không gửi lại thao tác đang chờ."""
+        """Lấy mẫu mới khi Resume, không gửi lại thao tác còn chờ."""
         self.probe = None
+        self.attempts = 0
         self.sent = now()
 
     def _send(self, phase, point, cancelled):
-        """Đánh dấu chuyển trạng thái trước khi gửi click guest có thể hủy."""
+        """Ghi trạng thái trước khi gửi click guest để không bấm trùng khi Resume."""
         self.phase = phase
         self.fresh()
         self.controller.click(*point, cancelled=cancelled)
 
-    def step(self, frame, cancelled):
-        """Chỉ bấm khi HOME và popup khớp; trả True khi hoàn thành một chu kỳ."""
+    def _log_snapshot(self, frame):
+        """Log một lần cho mỗi lượt cập nhật, kể cả trường chưa xác minh."""
+        values = self.session.resources
+        log.info("[HOME] Resources updated session=%s frame=%d", self.session.id[:8], frame.started_ns)
+        for key in STORAGE_ROWS:
+            current, maximum = values.get(key), values.get(f"{key}_max")
+            actual = "N/A" if current is None else f"{current:,}"
+            capacity = "N/A" if maximum is None else f"{maximum:,}"
+            percent = f"  {current / maximum:.2%}" if current is not None and maximum else ""
+            log.info("%-7s %12s / %12s%s", key.title(), actual, capacity, percent)
+
+    def step(self, frame, cancelled, *, home_verified=False):
+        """Tiến một bước trên frame HOME; True chỉ khi đã trả quyền cho Attack."""
         if cancelled():
             return False
-        if self.vision.read(frame) != "HOME":
+        if not home_verified and self.vision.read(frame) != "HOME":
             raise RuntimeError("Cần HOME để đọc sức chứa; không gửi thao tác ngoài làng.")
+        if self.phase == "done":
+            return True
         popups = self.vision.storage_popups()
         if len(popups) > 1:
             raise RuntimeError("Có nhiều nhãn Max; không xác định được cửa sổ dung lượng.")
         popup = popups[0] if popups else None
+        values = self.session.resources
 
-        if self.phase == "closing":
+        if self.phase in ("closing", "closing_initial"):
             if not popup:
-                self.phase = "initial" if self.current is None else "ready"
+                self.phase = "initial" if self.phase == "closing_initial" else "ready"
                 self.fresh()
             elif now()-self.sent > 4:
                 raise RuntimeError("Popup Max chưa đóng; không gửi click tiếp theo.")
@@ -53,52 +76,61 @@ class StorageScan:
 
         if self.phase == "initial":
             if popup:
-                # Phiên trước có thể đã Stop khi popup vẫn mở.
-                self._send("closing", DISMISS, cancelled)
+                self._send("closing_initial", DISMISS, cancelled)
                 return False
             start = perf_counter()
-            values = self.vision.home_resources()
-            log.debug("HOME frame=%d capture_ms=%.3f total_ocr_ms=%.3f values=%s",
-                      frame.started_ns, frame.duration_ns/1e6, (perf_counter()-start)*1000, values)
-            if all(v is not None for v in values.values()) and values == self.probe:
-                self.current = values
-                self.vision.resource_evidence(frame.started_ns, values)
-                log.info("[HOME] frame=%d current=%s", frame.started_ns, values)
-                log.info("Builder/Lab/Pet: %s", self.vision.builder_status())
+            reading = self.vision.home_resources()
+            log.debug("HOME OCR session=%s frame=%d capture_ms=%.3f total_ms=%.3f values=%s",
+                      self.session.id[:8], frame.started_ns, frame.duration_ns/1e6,
+                      (perf_counter()-start)*1000, reading)
+            stable = {k: v if self.probe and v == self.probe.get(k) else None
+                      for k,v in reading.items()}
+            self.attempts += 1
+            self.probe = reading
+            if all(v is not None for v in stable.values()) or self.attempts >= 3:
+                values.update(stable)
+                if any(v is None for v in stable.values()):
+                    log.warning("HOME có tài nguyên chưa xác minh: %s", stable)
+                self.vision.resource_evidence(frame.started_ns, stable)
+                log.debug("Builder/Lab/Pet: %s", self.vision.builder_status())
+                self.todo = [key for key in STORAGE_ROWS if values.get(f"{key}_max") is None]
+                log.debug("HOME Max session=%s pending=%s", self.session.id[:8], self.todo)
                 self.phase = "ready"
-            elif now()-self.sent > 5:
-                self.vision.resource_evidence(frame.started_ns, values)
-                raise RuntimeError(f"Không đọc ổn định HUD tài nguyên: {values}")
-            self.probe = values
             return False
 
         if self.phase == "ready":
             if popup:
                 raise RuntimeError("Popup ngoài dự kiến; không bấm sang tài nguyên kế tiếp.")
-            if len(self.maxima) == len(STORAGE_ROWS):
-                log.info("[HOME] hoàn tất ba tài nguyên; đã đóng popup Max.")
+            if not self.todo:
+                self.phase = "done"
+                self._log_snapshot(frame)
                 return True
-            key = tuple(STORAGE_ROWS)[len(self.maxima)]
-            self._send("opening", (833, STORAGE_ROWS[key][0]), cancelled)
+            self._send("opening", (833, STORAGE_ROWS[self.todo[0]][0]), cancelled)
+            log.info("Mở Max %s session=%s frame=%d", self.todo[0], self.session.id[:8], frame.started_ns)
             return False
 
-        key = tuple(STORAGE_ROWS)[len(self.maxima)]
+        key = self.todo[0]
         if popup and popup != key:
             raise RuntimeError(f"Popup Max {popup} không phải {key}; không gửi tiếp.")
         start = perf_counter()
         value = self.vision.storage_capacity(key) if popup == key else None
         elapsed = (perf_counter()-start)*1000
-        if value is not None and value == self.probe:
-            self.maxima[key] = value
-            self.vision.resource_evidence(frame.started_ns, self.current, key)
-            log.info("[HOME] %s %s / %s", key, f"{self.current[key]:,}", f"{value:,}")
-            log.debug("Max %s frame=%d ocr_ms=%.3f open_ms=%.3f", key, frame.started_ns,
-                      elapsed, (now()-self.sent)*1000)
-            self._send("closing", DISMISS, cancelled)
-        elif now()-self.sent > 4:
+        expired = now()-self.sent > 4
+        if expired or (value is not None and value == self.probe):
+            verified = value if value is not None and value == self.probe else None
+            values[f"{key}_max"] = verified
+            self.todo.pop(0)
+            if verified is None:
+                log.warning("Max %s chưa xác minh; không dùng số suy đoán.", key)
+            else:
+                log.debug("Max %s frame=%d ocr_ms=%.3f open_ms=%.3f", key, frame.started_ns,
+                          elapsed, (now()-self.sent)*1000)
             if popup == key:
-                self.vision.resource_evidence(frame.started_ns, self.current, key)
-            raise RuntimeError(f"Không đọc được Max {key} từ popup đã xác minh; không suy đoán.")
+                self.vision.resource_evidence(frame.started_ns, values, key)
+                self._send("closing", DISMISS, cancelled)
+            else:
+                # Nếu HUD sạch, kết thúc lượt thử mà không bấm lại icon chưa rõ kết quả.
+                self.phase = "ready"
         else:
             self.probe = value
         return False

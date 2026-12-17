@@ -508,8 +508,7 @@ class Screen:
             raw = {name:self.ocr.read_loot(self.bgr[y:y+26,46:153], model)
                    for name,y,model in rows}
         else:
-            rows = (("gold",17,687),("elixir",54,687),("dark",91,695),("gems",128,758))
-            raw = {name:self.ocr_text((x,y,816,y+25),"coc-ms") for name,y,x in rows}
+            return {**self.home_resources(), "gems": self._resource_number((758,128,816,153))}
         return {name:(int(value) if value.isascii() and value.isdigit() else None)
                 for name,value in raw.items()}
 
