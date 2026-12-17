@@ -1,4 +1,5 @@
 import argparse
+from dataclasses import replace
 import logging
 import sys
 from pathlib import Path
@@ -22,7 +23,8 @@ def main(argv=()) -> int:
     mode.add_argument("--attack", action="store_true", help="Chạy Battle thường trên tài khoản đang mở")
     mode.add_argument("--storage", action="store_true", help="Đọc sức chứa và Builder ở làng; không đánh")
     parser.add_argument("--auto-start", action="store_true", help="Start once; exit on Stop, completion or error")
-    parser.add_argument("--evidence-dir", type=Path, help="Optional local crops from verified game states")
+    parser.add_argument("--debug-log", action="store_true", help="Enable extra diagnostics (DebugLog)")
+    parser.add_argument("--evidence-dir", type=Path, help="Enable image diagnostics in this folder (DebugLogImg)")
     parser.add_argument("--model", type=Path, help="Đường dẫn deploy_zone.onnx")
     parser.add_argument("--max-battles", type=int, help="Giới hạn số lần xác nhận tìm trận trong phiên")
     parser.add_argument("--manual-rewards", action="store_true", help="Không tự chọn phần thưởng")
@@ -71,6 +73,8 @@ def main(argv=()) -> int:
         return 2
     if (args.attack or args.storage) and config.memu_index is None:
         parser.error("--attack/--storage require AUTOCLASH_MEMU_INDEX")
+    if args.debug_log:
+        config = replace(config, log_level="DEBUG")
     configure(config, Path(__file__).with_name("coc_core.log"))
     log = logging.getLogger("coc.CORE")
     log.info("S: Start | P: Pause | R: Resume | T: Stop | Q: Quit")

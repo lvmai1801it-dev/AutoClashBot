@@ -130,6 +130,23 @@ class AttackTests(unittest.TestCase):
             self.on("OPPONENT_FOUND")
         self.assertEqual(self.input.click.call_count,3)
 
+    def test_rage_attempt_is_not_verified_until_quantity_decrements(self):
+        self.enter()
+        self.a.points = [(200,250)]
+        self.a.deck = [(4,"spells","rage")]
+        self.v.spell_points = [(350,300),(450,320),(510,300)]
+        self.v.selected.return_value = self.v.known.return_value = True
+        self.v.troop_count.return_value = 3
+        self.on("IN_BATTLE")
+        self.assertEqual(len(self.a.rage_attempted),1)
+        self.assertEqual(self.a.rage_used,[])
+        self.v.troop_count.return_value = 2
+        self.on("IN_BATTLE")
+        self.assertEqual(self.a.rage_used,self.a.rage_attempted)
+        self.on("IN_BATTLE")
+        self.assertEqual(len(set(self.a.rage_attempted)),2)
+        self.assertEqual(len(self.a.rage_used),1)
+
     def test_spells_use_inner_points_and_verify_count_decrement(self):
         self.enter()
         self.a.points = [(200,250)]
@@ -886,6 +903,15 @@ class P53AttackBarReplayTests(unittest.TestCase):
         cards=screen.remaining_cards(dict.fromkeys(("warden","minion_prince")))
         self.assertIn((3,"troops","balloon",0),cards)
         self.assertTrue(all(card[3] == 0 for card in cards))
+
+    def test_debug_images_off_bypasses_all_writers(self):
+        screen = Screen()
+        with patch.object(screen, "_save_crop") as save, patch.object(screen, "remaining") as remaining:
+            screen.evidence(1, "army", (0, 619, 860, 727), points=[(20,630)])
+            screen.save_reward_stall()
+            screen.save_army_sample(0)
+        save.assert_not_called()
+        remaining.assert_not_called()
 
     def test_evidence_write_failure_is_only_warning(self):
         from pathlib import Path

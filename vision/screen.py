@@ -47,7 +47,6 @@ CARD_X = (64, 143, 218, 287, 365, 437, 508, 580, 650, 726, 797)
 
 class Screen:
     def __init__(self, zone=None):
-        self.templates = {}
         def load(path):
             t = cv2.imread(str(path),cv2.IMREAD_GRAYSCALE)
             if t is None or t.std() < 7:
@@ -61,18 +60,17 @@ class Screen:
             elif zone is not None:
                 log.warning("Missing optional ImgXML portrait: %s; using tracked portrait fallback.", file)
 
-        # Tiền xử lý các kích thước mẫu kho một lần. Chỉ khớp trong vùng bản đồ của frame hiện tại.
-        self.resource_patterns = {"collectors": [], "storages": []}
-        for folder, patterns in self.resource_patterns.items():
-            for p in (ASSETS/folder).glob("*.png"):
-                patch=cv2.imread(str(p),cv2.IMREAD_UNCHANGED)
-                for scale in (.28,.34,.40,.47,.54,.62):
-                    z=cv2.resize(patch,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
-                    mask=cv2.erode((z[:,:,3]>200).astype(np.uint8),np.ones((3,3),np.uint8))
-                    if mask.sum()>=40:patterns.append((p.stem,z[:,:,:3].copy(),mask))
+        self.collector_patterns = []
         self.spell_points = []
         self.zone = None
         if zone is not None:
+            for path in (ASSETS / "collectors").glob("*.png"):
+                patch = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+                for scale in (.28, .34, .40, .47, .54, .62):
+                    scaled = cv2.resize(patch, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+                    mask = cv2.erode((scaled[:,:,3] > 200).astype(np.uint8), np.ones((3,3),np.uint8))
+                    if mask.sum() >= 40:
+                        self.collector_patterns.append((path.stem, scaled[:,:,:3].copy(), mask))
             import onnxruntime as ort
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = 2
@@ -170,6 +168,8 @@ class Screen:
         return True
 
     def save_reward_stall(self, reason="reward-stall"):
+        if self.evidence_dir is None:
+            return
         path = Path(gettempdir()) / f"AutoClashBot-{reason}-{uuid4().hex[:12]}.png"
         if self._save_crop(path, self.bgr):
             log.info("Đã lưu ảnh màn thưởng: %s", path)
@@ -246,7 +246,7 @@ class Screen:
         return max(candidates,key=lambda hit:hit[0],default=(-1.,None))[1]
 
     def save_army_sample(self, i):
-        if not self.remaining(i):
+        if self.evidence_dir is None or not self.remaining(i):
             return
         x = CARD_X[i]
         folder = Path(gettempdir()) / "AutoClashBot-army-live"
@@ -469,19 +469,20 @@ class Screen:
         b=self.bgr[661:702,x-18:x+18].astype(np.int16)
         return bool((b.max(2)-b.min(2)).mean()>24)
 
-    def resource_hits(self,cls,kind):
+    def resource_hits(self, cls):
         roi=cv2.resize(self.bgr,(430,366),interpolation=cv2.INTER_AREA)[72:268,42:406]
         centers=[]
-        for name,patch,mask in self.resource_patterns[kind]:
+        for name,patch,mask in self.collector_patterns:
             h,w=patch.shape[:2]
             costs=cv2.matchTemplate(roi,patch,cv2.TM_SQDIFF_NORMED,mask=mask)
             costs[~np.isfinite(costs)]=4
             for _ in range(3):
                 score,_,(x,y),_=cv2.minMaxLoc(costs)
-                if score > (.090 if kind=="collectors" else .094):break
+                if score > .090:
+                    break
                 px,py=round((42+x+w/2)*2),round((72+y+h/2)*2)
                 costs[max(0,y-10):y+11,max(0,x-10):x+11]=4
-                if (cls[py-8:py+9,px-8:px+9]==1).mean()>(.61 if kind=="collectors" else .85):
+                if (cls[py-8:py+9,px-8:px+9]==1).mean()> .61:
                     centers.append((score,px,py,name))
         kept=[]
         for item in sorted(centers):

@@ -39,14 +39,6 @@ def inner_points(cls, points, cx, cy):
             if 86 <= a < 811 and 160 <= b < 535 and safe[b,a]:
                 if all((a-u)**2+(b-v)**2 >= 22**2 for u,v in out):
                     out.append((a,b))
-    placed = []
-    for _ in range(4):
-        p = spread_spell_point(out, placed)
-        if p is None or any(hypot(p[0]-x,p[1]-y)<55 for x,y in placed):
-            break
-        placed.append(p)
-    if len(placed) == 4:
-        return out
     # Stay in the approach lanes, but sample an interior band rather than only each centerline.
     lanes = np.zeros_like(safe)
     for x,y in points:
@@ -99,7 +91,7 @@ def plan_deployment(zone, bgr, resource_hits):
                     pts.append((x,y))
                 break
     candidates = perf_counter()
-    stores = resource_hits(cls, "collectors")
+    stores = resource_hits(cls)
     matched = perf_counter()
     points = choose_side(pts, cx, cy, stores)
     sided = perf_counter()
