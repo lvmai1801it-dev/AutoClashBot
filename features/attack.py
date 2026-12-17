@@ -34,10 +34,16 @@ class Pending:
 
 class Attack:
     """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
-    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None):
+    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None, search_only=False):
         """Khởi tạo trạng thái phiên, giới hạn tìm trận và các lựa chọn nhận thưởng, loot, zoom."""
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.zoom_out, self.storage = zoom_out, storage
+        self.search_only = search_only
+        self.scout_maps = []
+        self.scout_retries = 0
+        self.scout_exit = False
+        self.search_sent = 0.
+        self.scout_seen = None
         self.started = self.completed = self.partial = self.consecutive_skips = 0
         self.reward_currency = reward_currency
         self.loot_min = loot_min or {}
@@ -85,7 +91,11 @@ class Attack:
                 self.storage.invalidate()
             log.info("Render HWND reacquired; checking fresh state before any new action.")
         self.hwnd = frame.hwnd
+        started = perf_counter_ns()
         state = self.vision.read(frame)
+        if self.search_only:
+            log.debug("Search frame=%d state=%s capture_ms=%.3f detection_ms=%.3f",
+                      frame.id,state,frame.duration_ns/1e6,(perf_counter_ns()-started)/1e6)
         tick = self.clock()
         if self.screen != state:
             self.screen, self.since = state, tick
@@ -95,11 +105,15 @@ class Attack:
                     self.storage.left_home()
                 elif not self.active and state == "LOADING":
                     self.storage.invalidate()
+                elif state != "HOME":
+                    self.storage.suspend_ocr()
         if not self.controller or cancelled():
             return False
         # Giới hạn 0 không cho phép bất kỳ thao tác Battle nào, kể cả ở ARMY_CONFIRM.
         if self.limit == 0 and state != "HOME":
             return False
+        if self.search_only and self.active:
+            return self._search(frame, state, tick, cancelled)
         if self._wait_for_battle_screen(state, frame, tick):
             return False
         if handle_reward(self, state, frame, tick, cancelled):
@@ -160,6 +174,7 @@ class Attack:
             log.info("Search budget reserved: %d/%s (Find)", self.started, self.limit)
             self._reset_battle()
             self.active = True
+            self.search_sent = tick
             self._send(frame,cancelled,(725,535),f"Xác nhận tìm trận số {self.started}",
                        lambda s:s in ("SEARCHING","OPPONENT_FOUND","IN_BATTLE"),60)
         elif state in ("OPPONENT_FOUND","IN_BATTLE") and self.active:
@@ -186,16 +201,80 @@ class Attack:
             raise RuntimeError("Không nhận được kết quả trận trong thời hạn.")
         return False
 
-    def _next(self, frame, cancelled, reason):
+    def _search(self, frame, state, tick, cancelled):
+        """Trong Search Only đang hoạt động, chỉ Next hoặc thoát; không gọi deploy."""
+        if self._wait_for_action(state, frame, tick):
+            return False
+        if state == "HOME" and self.scout_exit:
+            if self.storage and not self.storage.step(frame, cancelled, home_verified=True):
+                return False
+            log.info("[SEARCH] HOME searches=%d opponents=%d deployment=0", self.started,len(self.scout_maps))
+            return True
+        if state == "BATTLE_RESULT" and self.scout_exit:
+            self._send(frame,cancelled,self.vision.return_button,"Search Return Home",lambda s:s=="HOME",18)
+            return False
+        if state == "IN_BATTLE" and not self.scout_exit:
+            # Nếu hết đồng hồ trinh sát, chỉ bấm nút thoát xác minh từ UI; không chạm thanh quân.
+            end=self.vision.locate("battle_surrender", (13,537,126,609), .93)
+            if end:
+                self.scout_exit = True
+                self._send(frame,cancelled,end,"Search exit unexpected battle",
+                           lambda s:s in ("BATTLE_RESULT","HOME"),12)
+                return False
+        if state in ("POPUP","IN_BATTLE") or tick-self.search_sent > 60:
+            raise RuntimeError(f"Search Only: không xác minh được tiến trình ({state}); không triển khai quân.")
+        if self.scout_exit or state != "OPPONENT_FOUND":
+            self.loot_probe = None
+            return False
+        buttons = self.vision.scout_buttons()
+        if not buttons or not self.vision.scout_clear():
+            self.loot_probe = None
+            return False
+        stamp = self.vision.camera_stamp().astype(np.int16)
+        if any(np.abs(stamp-old).mean() < 12 for old in self.scout_maps):
+            self.loot_probe = None
+            return False
+        if self.scout_seen is None:
+            self.scout_seen = tick
+        began = perf_counter_ns()
+        loot = self.vision.resources(enemy=True)
+        duration = (perf_counter_ns()-began)/1e6
+        readable = all(loot.get(k) is not None for k in ("gold","elixir","dark"))
+        stable = readable and self.loot_probe == loot
+        if not stable and tick-self.scout_seen < 4:
+            self.loot_probe = loot if readable else None
+            self.scout_retries += 1
+            return False
+        self.scout_maps.append(stamp)
+        number = len(self.scout_maps)
+        self.vision.scout_evidence(number,loot,duration)
+        log.info("[SEARCH] Opponent %02d/%d frame=%d loot=%s ocr_ms=%.3f load_ms=%.1f retries=%d status=%s",
+                 number,self.limit,frame.id,loot,duration,(self.scout_seen-self.search_sent)*1000,
+                 self.scout_retries,"VERIFIED" if stable else "UNREADABLE")
+        if self.started >= self.limit or not self.vision.scout_next_cost_is_gold(buttons[0]):
+            if self.started < self.limit:
+                log.warning("Search Next không xác minh được phí Gold; chỉ thoát, không tìm thêm.")
+            self.scout_exit = True
+            self.search_sent = tick
+            self._send(frame,cancelled,buttons[1],"Search End Battle",
+                       lambda s:s in ("BATTLE_RESULT","HOME"),12)
+        else:
+            self.scout_seen = None
+            self.scout_retries = 0
+            self.search_sent = tick
+            self._next(frame,cancelled,"Search Next",point=buttons[0])
+        return False
+
+    def _next(self, frame, cancelled, reason, *, point=(778,568)):
         """Tính lượt tìm tiếp trước khi bấm và chờ ảnh trinh sát đổi; không vượt giới hạn tìm trận."""
-        if self.consecutive_skips >= 2 or (self.limit is not None and self.started >= self.limit):
+        if (not self.search_only and self.consecutive_skips >= 2) or (self.limit is not None and self.started >= self.limit):
             raise RuntimeError("Đã đạt giới hạn bỏ qua/tìm đối thủ; không mở thêm trận.")
         old=self.vision.scout_stamp()
         self.consecutive_skips += 1
         self.started += 1
         log.info("Search budget reserved: %d/%s (Next)", self.started, self.limit)
         self._reset_battle()
-        self._send(frame,cancelled,(778,568),reason,
+        self._send(frame,cancelled,point,reason,
                    lambda s:s=="SEARCHING" or (s=="OPPONENT_FOUND" and
                        np.abs(self.vision.scout_stamp().astype(np.int16)-old).mean()>22),12)
 

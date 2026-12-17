@@ -499,18 +499,72 @@ class Screen:
             cv2.putText(overlay,label,(2,b-y0+15),0,.36,(255,255,255),1,cv2.LINE_AA)
         self._save_crop(path / "home_resources_debug.png", overlay)
 
+    def scout_buttons(self):
+        """Chỉ trả cặp nút Next/End Battle khi cả hai mẫu trinh sát hiện rõ."""
+        end = self.locate("r412_end", (18,578,119,613), .94)
+        next_button = self.locate("r4_next", (756,548,836,581), .92)
+        if end and next_button:
+            return next_button, end
+        return None
+
+    def scout_next_cost_is_gold(self, point):
+        """Xác minh màu đồng vàng dưới chữ Next, không bấm nếu phí không rõ."""
+        x,y = point
+        b,g,r = self.bgr[y+15:min(y+65,732),max(0,x-25):min(x+72,860)].astype(np.int16).transpose(2,0,1)
+        return np.count_nonzero((r>220)&(g>155)&(g<233)&(b<77)&(g-b>100)) >= 25
+
+    def scout_clear(self):
+        """Xác minh icon vàng/tím/dầu không bị mây làm bạc màu trên HUD 860×732."""
+        for i,y in enumerate((63,93,123)):
+            b,g,r = self.bgr[y+12:y+19,29:36].astype(np.int16).transpose(2,0,1)
+            masks = ((r>=200)&(g>=140)&(r-b>=130), (b>=175)&(r>=145)&(b-g>=115),
+                     (b<135)&(g<90)&(r<135))
+            if np.count_nonzero(masks[i]) < 25:
+                return False
+        return True
+
+    def enemy_loot_rois(self):
+        """Cắt từng dòng theo ROI hẹp REKTBOT; nếu có ×2, dừng trước biểu tượng."""
+        event = self.locate("r4_loot_event", (44,48,156,69), .92) is not None
+        rows = {}
+        for name,y,right,model in (("gold",63,138,"coc-v-g"),("elixir",93,138,"coc-v-e"),
+                                    ("dark",123,123,"coc-v-de")):
+            if event:
+                badge = self.locate("r4_loot_badge", (88,y+2,190,y+31), .92)
+                right = badge[0] - self.templates["r4_loot_badge"].shape[1]//2 if badge else 46
+            rows[name] = ((46,y,right,y+26), model)
+        return rows
+
+    def scout_evidence(self, number, loot, duration):
+        """Ghi ảnh loot và ô số, không chứa tên người chơi, clan hoặc toàn bản đồ."""
+        if self.evidence_dir is None:
+            return
+        # Dòng cuối dừng ở y149, trước tên/cúp. Vùng x200 không chứa tên người chơi.
+        path = self.evidence_dir / f"opponent_{number:02d}"
+        crop = self.bgr[48:149,14:200]
+        self._save_crop(path/"resources.png", crop)
+        canvas = cv2.copyMakeBorder(crop,0,18,0,160,cv2.BORDER_CONSTANT)
+        for name,((x,y,r,b),_) in self.enemy_loot_rois().items():
+            if r>x:
+                self._save_crop(path/f"{name}_roi.png", self.bgr[y:b,x:r])
+                cv2.rectangle(canvas,(x-14,y-48),(r-15,b-49),(0,230,240),1)
+            cv2.putText(canvas,f"{name}: {loot[name]}",(191,y-31),0,.45,(255,255,255),1)
+        cv2.putText(canvas,f"OCR {duration:.1f} ms",(191,112),0,.4,(230,230,230),1)
+        self._save_crop(path/"resources_debug.png", canvas)
+
     def resources(self, enemy=False):
-        """Đọc tài nguyên từ HUD đối thủ hoặc làng; trả None ở từng trường OCR chưa nhận được số."""
+        """Đọc loot hoặc tài nguyên làng; ROI chưa xác minh trả None, không dùng số cũ."""
         if self.bgr is None:
             return {}
-        if enemy:
-            rows = (("gold",63,"coc-v-g"),("elixir",93,"coc-v-e"),("dark",123,"coc-v-de"))
-            raw = {name:self.ocr.read_loot(self.bgr[y:y+26,46:153], model)
-                   for name,y,model in rows}
-        else:
+        if not enemy:
             return {**self.home_resources(), "gems": self._resource_number((758,128,816,153))}
-        return {name:(int(value) if value.isascii() and value.isdigit() else None)
-                for name,value in raw.items()}
+        result = {}
+        for name,((x,y,r,b),model) in self.enemy_loot_rois().items():
+            started=perf_counter()
+            value=self.ocr.read_loot(self.bgr[y:b,x:r],model) if r>x else ""
+            result[name]=int(value) if value.isascii() and value.isdigit() else None
+            log.debug("Opponent OCR %s ms=%.3f", name,(perf_counter()-started)*1000)
+        return result
 
     def _zero_badge(self, i):
         """Xác minh nhãn x0 gọn của ô không còn hiện màu, không suy ra 0 chỉ vì ô tối."""

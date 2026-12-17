@@ -31,9 +31,19 @@ class StorageScan:
 
     def fresh(self):
         """Lấy mẫu mới khi Resume, không gửi lại thao tác còn chờ."""
-        self.probe = None
+        self._reset_probe()
+        self.sent = now() if self.phase in ("opening", "closing", "closing_initial") else None
+
+    def _reset_probe(self):
+        """Bỏ mẫu và đồng hồ OCR; thời hạn chỉ bắt đầu khi có lượt đọc mới."""
+        self.probe = self.ocr_started_at = None
         self.attempts = 0
-        self.next_read = self.sent = now()
+        self.next_read = 0
+
+    def suspend_ocr(self):
+        """Khi frame rời HOME, bỏ lượt đọc dở nhưng giữ popup đang chờ và Max."""
+        if self.phase == "initial":
+            self._reset_probe()
 
     def _send(self, phase, point, cancelled):
         """Ghi trạng thái trước khi gửi click guest để không bấm trùng khi Resume."""
@@ -78,9 +88,12 @@ class StorageScan:
             if popup:
                 self._send("closing_initial", DISMISS, cancelled)
                 return False
-            if now() < self.next_read:
+            tick = now()
+            if tick < self.next_read:
                 return False
-            self.next_read = now() + .25
+            if self.ocr_started_at is None:
+                self.ocr_started_at = tick
+            self.next_read = tick + .25
             start = perf_counter()
             reading = self.vision.home_resources()
             log.debug("HOME OCR session=%s frame=%d capture_ms=%.3f total_ms=%.3f values=%s",
@@ -102,7 +115,7 @@ class StorageScan:
                 self.todo = [key for key in STORAGE_ROWS if values.get(f"{key}_max") is None]
                 log.debug("HOME Max session=%s pending=%s", self.session.id[:8], self.todo)
                 self.phase = "ready"
-            elif now()-self.sent > 5:
+            elif now()-self.ocr_started_at > 5:
                 values.update(stable)
                 self.vision.resource_evidence(frame.started_ns, stable)
                 raise RuntimeError("HOME chưa xác minh được HUD; không bấm xuyên lớp phủ.")

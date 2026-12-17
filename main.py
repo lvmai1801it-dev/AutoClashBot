@@ -24,6 +24,7 @@ def main(argv=()) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--observe", action="store_true", help="Chỉ nhận diện; không gửi thao tác")
     mode.add_argument("--attack", action="store_true", help="Chạy Battle thường trên tài khoản đang mở")
+    mode.add_argument("--search-only", action="store_true", help="Chỉ OCR đối thủ, không triển khai quân")
     mode.add_argument("--storage", action="store_true", help="Đọc tài nguyên và sức chứa ở làng; không đánh")
     parser.add_argument("--auto-start", action="store_true", help="Start once; exit on Stop, completion or error")
     parser.add_argument("--debug-log", action="store_true", help="Enable extra diagnostics (DebugLog)")
@@ -40,6 +41,9 @@ def main(argv=()) -> int:
         parser.error("Ngưỡng loot không được âm.")
     if args.max_battles is not None and args.max_battles < 0:
         parser.error("--max-battles không được âm")
+    search = args.attack or args.search_only
+    if args.search_only and not (args.max_battles and args.max_battles > 0):
+        parser.error("--search-only cần giới hạn --max-battles dương")
     battle_input = args.attack and args.max_battles != 0
     if battle_input and (not args.model or not args.model.is_file()):
         parser.error("--attack cần --model trỏ tới deploy_zone.onnx đã xác minh")
@@ -48,7 +52,7 @@ def main(argv=()) -> int:
         print("Hãy chạy run.bat trong cửa sổ console Windows.")
         return 2
 
-    if args.auto_start and not (args.storage or (args.attack and args.max_battles is not None)):
+    if args.auto_start and not (args.storage or (search and args.max_battles is not None)):
         parser.error("--auto-start requires --storage or bounded --attack")
     import msvcrt
     auto_start = args.auto_start
@@ -76,7 +80,7 @@ def main(argv=()) -> int:
     except ValueError as error:
         print(f"Cấu hình không hợp lệ: {error}", file=sys.stderr)
         return 2
-    if (args.attack or args.storage) and config.memu_index is None:
+    if (search or args.storage) and config.memu_index is None:
         parser.error("--attack/--storage require AUTOCLASH_MEMU_INDEX")
     if args.debug_log:
         config = replace(config, log_level="DEBUG")
@@ -88,7 +92,7 @@ def main(argv=()) -> int:
     capture_log = logging.getLogger("coc.CAPTURE")
     empty_frames = 0
     feature = feature_session = vision = controller = None
-    if args.observe or args.attack or args.storage:
+    if args.observe or search or args.storage:
         try:
             from features.attack import Attack
             from features.storage import StorageScan
@@ -141,8 +145,9 @@ def main(argv=()) -> int:
                 storage = StorageScan(vision, controller, feature_session) if controller else None
                 feature = (storage if args.storage else
                            Attack(vision, controller, args.max_battles,
-                                  reward_currency=not args.manual_rewards, loot_min=loot_min,
-                                  zoom_out=controller.zoom_out if battle_input else None, storage=storage))
+                                  reward_currency=not (args.manual_rewards or args.search_only), loot_min=loot_min,
+                                  zoom_out=controller.zoom_out if battle_input else None, storage=storage,
+                                  search_only=args.search_only))
             if feature.step(frame, cancelled or (lambda: False)):
                 if args.attack:
                     log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)
@@ -158,11 +163,11 @@ def main(argv=()) -> int:
             device.close()
 
     lifecycle = Lifecycle(prepare=prepare_device, cleanup=stop_device)
-    if args.attack or args.storage:
+    if search or args.storage:
         controller = input_for(device, lifecycle)
     try:
         interval = 125 if vision is not None else config.loop_interval_ms
-        if args.attack or args.storage:
+        if search or args.storage:
             run_loop(lifecycle, capture_step, read_key, interval, cooperative=True)
         else:
             run_loop(lifecycle, capture_step, read_key, interval)
