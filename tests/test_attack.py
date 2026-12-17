@@ -799,6 +799,20 @@ class ImgXmlCardTests(unittest.TestCase):
         self.assertIn((4,"heroes","warden"),screen.deck())
 
 class P53AttackBarReplayTests(unittest.TestCase):
+    def test_compact_zero_recognizes_balloon_even_after_event_shifts_bar(self):
+        from pathlib import Path
+        import cv2
+        screen=Screen()
+        folder=Path(__file__).resolve().parents[1]/"docs/evidence/p5_3_1/battle_01"
+        for file,slot,count in (("army_classified.png",2,2),("army_final_visible.png",3,0)):
+            bar=cv2.imread(str(folder/file))
+            self.assertIsNotNone(bar)
+            screen.bgr=np.pad(bar,((629,5),(0,0),(0,0)))
+            screen.gray=cv2.cvtColor(screen.bgr,cv2.COLOR_BGR2GRAY)
+            self.assertEqual(screen.troop_count(slot),count)
+            self.assertIn((slot,"troops","balloon",count),screen.remaining_cards(set()))
+        self.assertEqual(screen.troop_count(2),0)  # Dragon also has the compact x0.
+
     def test_live_ram_rider_x6_is_still_available_at_final_scan(self):
         from pathlib import Path
         import cv2

@@ -57,6 +57,7 @@ class Attack:
         self.army_scanned = False
         self.rescans = 0
         self.verified_heroes = set()
+        self.verified_hero_slots = set()
         self.unresolved_cards = set()
         self.hwnd = None
         self.deck = self.deck_probe = self.selected_card = None
@@ -115,6 +116,7 @@ class Attack:
                         self.unresolved_cards.add(self.deck[self.card][1:])
                     self.pending = None
                 self.card = len(self.deck)
+                self.verified_hero_slots.clear()  # A reward can shift every slot.
                 self.army_scanned = False
                 self.deck_probe = None
             if self.vision.popup not in ("reward","reward_end"):
@@ -267,6 +269,7 @@ class Attack:
             self.army_scanned = False
             self.rescans = 0
             self.verified_heroes.clear()
+            self.verified_hero_slots.clear()
             self.unresolved_cards.clear()
             self.zoomed = False
             self.zoom_probe = None
@@ -495,6 +498,7 @@ class Attack:
                 return False
             self.card += 1
             self.verified_heroes.add(name)
+            self.verified_hero_slots.add(i)
             self.unresolved_cards.discard((role,name))
             log.info("Verified deployed hero health bar: %s slot=%d at %s",name,i+1,pt)
             return True
@@ -514,7 +518,7 @@ class Attack:
 
     def _scan_army(self):
         began = perf_counter_ns()
-        cards = self.vision.remaining_cards(self.verified_heroes)
+        cards = self.vision.remaining_cards(self.verified_heroes,self.verified_hero_slots)
         log.debug("Final Army Scan ms=%.2f: %s",(perf_counter_ns()-began)/1e6,cards)
         if cards != self.deck_probe:
             self.deck_probe = cards

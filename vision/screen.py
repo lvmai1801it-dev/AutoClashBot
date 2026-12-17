@@ -259,12 +259,14 @@ class Screen:
             upper = self.bgr[638:656,x-18:x+18].astype(np.int16)
             saturated = (upper.max(2)-upper.min(2)>45) & (upper.max(2)>128)
             filled = any(saturated[j:j+6].mean()>.62 for j in (0,3,6,9,12))
+            depleted = allow_empty and not filled and self._zero_badge(i)
             scores = {}
             for (role,stem),art in self.catalog.items():
                 key = role,self._unit_name(stem)
                 score = self._portrait(i,art)
                 # ImgXML patches can be very small; never infer a card on bare map.
-                if not stem.endswith("__imgxml") or (filled and score >= .84):
+                if not stem.endswith("__imgxml") or (score >= .84 and
+                        (filled or (depleted and role in ("troops","spells")))):
                     scores[key] = max(scores.get(key,-1.),score)
             scored = sorted(((score,role,name) for (role,name),score in scores.items()),reverse=True)
             if not scored or scored[0][0]<.79:
@@ -283,9 +285,11 @@ class Screen:
         log.info("AttackBar ms=%.2f", (perf_counter()-began)*1000)
         return sorted(cards,key=lambda c:("troops","heroes","spells","unknown").index(c[1]))
 
-    def remaining_cards(self, verified_heroes):
+    def remaining_cards(self, verified_heroes, verified_hero_slots=()):
         cards = []
         for i,role,name in self.deck(allow_empty=True):
+            if role == "unknown" and i in verified_hero_slots:
+                continue
             if role == "heroes":
                 if name in verified_heroes or not self.remaining(i):
                     continue
@@ -388,6 +392,11 @@ class Screen:
         return {name:(int(value) if value.isascii() and value.isdigit() else None)
                 for name,value in raw.items()}
 
+    def _zero_badge(self, i):
+        x = CARD_X[i]
+        return self.gray is not None and not self.remaining(i) and self.locate(
+            "troop_xzero_compact",(x-15,633,min(860,x+33),659),.96) is not None
+
     def troop_count(self, i):
         x = CARD_X[i]
         right = min(860,x+35)
@@ -400,7 +409,7 @@ class Screen:
         roi = (max(0,x-7),632,right,655)
         if not self.remaining(i):
             zero = self.ocr_text(roi,"coc-autoclash-empty")
-            if zero == "0" or (self.gray is not None and self.locate(
+            if zero == "0" or self._zero_badge(i) or (self.gray is not None and self.locate(
                     "troop_xzero_gray",(x-9,632,min(860,x+35),657),.95)):
                 return 0
             return None
