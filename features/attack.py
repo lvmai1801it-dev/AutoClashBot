@@ -35,12 +35,12 @@ class Pending:
 class Attack:
     """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
     def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None, search_only=False):
-        """Khởi tạo trạng thái phiên, giới hạn tìm trận và các lựa chọn nhận thưởng, loot, zoom."""
+        """Khởi tạo trạng thái phiên, giới hạn tìm trận và các lựa chọn nhận thưởng, loot và bộ đếm OCR trinh sát."""
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.zoom_out, self.storage = zoom_out, storage
         self.search_only = search_only
         self.scout_maps = []
-        self.scout_retries = 0
+        self.scout_retries = self.ocr_verified = 0
         self.scout_exit = False
         self.search_sent = 0.
         self.scout_seen = None
@@ -202,13 +202,17 @@ class Attack:
         return False
 
     def _search(self, frame, state, tick, cancelled):
-        """Trong Search Only đang hoạt động, chỉ Next hoặc thoát; không gọi deploy."""
+        """Xác minh và đếm OCR trinh sát; chỉ Next hoặc thoát, không gọi deploy."""
         if self._wait_for_action(state, frame, tick):
             return False
         if state == "HOME" and self.scout_exit:
             if self.storage and not self.storage.step(frame, cancelled, home_verified=True):
                 return False
-            log.info("[SEARCH] HOME searches=%d opponents=%d deployment=0", self.started,len(self.scout_maps))
+            seen = len(self.scout_maps)
+            log.info("[SEARCH] HOME searches_started=%d opponents_seen=%d "
+                     "ocr_verified=%d ocr_unreadable=%d deployment=0 ocr_result=%s",
+                     self.started, seen, self.ocr_verified, seen - self.ocr_verified,
+                     "VERIFIED" if self.ocr_verified == self.started == self.limit else "PARTIAL")
             return True
         if state == "BATTLE_RESULT" and self.scout_exit:
             self._send(frame,cancelled,self.vision.return_button,"Search Return Home",lambda s:s=="HOME",18)
@@ -246,6 +250,7 @@ class Attack:
             self.scout_retries += 1
             return False
         self.scout_maps.append(stamp)
+        self.ocr_verified += int(stable)
         number = len(self.scout_maps)
         self.vision.scout_evidence(number,loot,duration)
         log.info("[SEARCH] Opponent %02d/%d frame=%d loot=%s ocr_ms=%.3f load_ms=%.1f retries=%d status=%s",
