@@ -1,0 +1,11 @@
+run,searches,result,home,event_count_decrements,background_samples,foreground_samples,unknown_focus_samples,native_capture_present,unknown_capture_samples
+1,1,PASS,True,event_ramrider:7,0,61,0,0,0
+2,1,PASS,True,,3,121,0,0,0
+3,1,PASS,True,,64,30,1,0,0
+4,1,PASS,True,,66,34,0,0,0
+5,1,PASS,True,,97,9,0,0,0
+6,0,START_ABORT,False,,,,,,
+7,1,PASS,True,event_yeti:3; event_ramrider:7,103,41,0,0,0
+8,1,PASS,True,event_cookie:6,133,0,0,0,0
+9,1,PASS,True,event_ramrider:30,144,0,0,0,0
+10,1,PASS,True,event_ice_wizard:22,132,0,2,0,1
