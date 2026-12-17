@@ -71,30 +71,34 @@ def handle_reward(battle, state, frame, tick, cancelled):
                              ARMY_BAR if state == "IN_BATTLE" else (365, 566, 497, 616))
         battle.reward_wait=None
         if battle.reward_troop and battle.active:
-            battle.event_reward = (battle.reward_troop, tick + 2.5, ())
+            battle.event_reward = (battle.reward_troop, tick + 8, None)
+            battle.unresolved_cards.add(("troops", battle.reward_troop))
         battle.reward_troop = None
         log.info("Popup thưởng đã đóng.")
         return True
     battle.reward_probe = None
-    battle.reward_unverified = False
     return False
 
 
-def confirm_event_troop(battle):
+def confirm_event_troop(battle, frame):
     """Ghim quân sự kiện xuất hiện ổn định để kiểm chứng về 0; đánh dấu dở nếu hết thời hạn."""
     name, deadline, previous = battle.event_reward
     slots = battle.vision.event_slots(name)
-    if len(slots) == 1 and slots == previous:
-        battle.unresolved_cards.add(("troops", name))
-        battle.card = len(battle.deck)
+    count = battle.vision.troop_count(slots[0]) if len(slots) == 1 else None
+    observed = (slots[0], count) if count is not None and count > 0 else None
+    if observed is not None and observed == previous:
+        battle.vision.evidence(battle.started, f"event_grant_{frame.id}", ARMY_BAR)
+        battle.deck = [(observed[0], "troops", name)]
+        battle.card = 0
         battle.deck_probe = None
         battle.army_scanned = False
         battle.rescans = 0
         battle.event_reward = None
-        log.info("Đã xác minh lính sự kiện %s ở ô %d sau popup.", name, slots[0]+1)
+        log.info("Đã xác minh lính sự kiện %s ở ô %d x%d sau popup.", name, observed[0]+1, count)
     elif battle.clock() >= deadline:
-        battle.degraded = True
+        battle.event_issue = battle.degraded = True
         battle.event_reward = None
-        log.info("Không thấy ô lính sự kiện %s đã xác minh; không thả.", name)
+        battle.vision.evidence(battle.started, f"event_unresolved_{frame.id}", ARMY_BAR)
+        log.warning("Event grant unresolved: %s candidate slots=%s count=%s", name, slots, count)
     else:
-        battle.event_reward = (name, deadline, slots)
+        battle.event_reward = (name, deadline, observed)

@@ -60,6 +60,8 @@ def runtime_snapshot(runtime):
         state = "Đang phục hồi MEmu"
     state = {Status.PAUSED: "Tạm dừng", Status.STOPPED: "Đã dừng",
              Status.ERROR: "Lỗi"}.get(lifecycle.status, state)
+    if lifecycle.status is Status.STOPPED and getattr(feature, "stop_reason", None):
+        state = feature.stop_reason
     counters = session.stats.copy() if session else {}
     if counters:
         counters["started"] = counters["find"] + counters["next"]
@@ -73,6 +75,7 @@ def runtime_snapshot(runtime):
             "render": runtime.render_size, "resources": data, "counters": counters,
             "maximum": {k: data.get(k + "_max") for k in ("gold", "elixir", "dark")},
             "builders": getattr(storage, "builders", {}).copy(),
+            "farm_status": session.farm_status.copy() if session else {},
             "elapsed": elapsed.total_seconds() if elapsed is not None else None}
 
 
@@ -87,6 +90,7 @@ class App:
         self.commands = deque(maxlen=1)
         self.lines = deque(maxlen=1000)
         self.closing = Event()
+        self.stopping = Event()
         self.busy = self.scanning = False
         self.result = None
         self.instances = {}
@@ -113,7 +117,7 @@ class App:
     def _layout(self):
         """Tạo phần chọn thiết bị, bốn tab và các nút điều khiển."""
         root = self.root
-        root.title("AutoClashBot · P6.5")
+        root.title("AutoClashBot · P6.6")
         root.geometry("760x560")
         root.minsize(700, 520)
         root.option_add("*Font", "{Segoe UI} 10")
@@ -122,7 +126,7 @@ class App:
         outer.pack(expand=True, fill="both")
         head = ttk.Frame(outer)
         head.pack(fill="x", pady=(0, 9))
-        ttk.Label(head, text="AutoClashBot  P6.5", font=("Segoe UI", 13, "bold")).pack(side="left")
+        ttk.Label(head, text="AutoClashBot  P6.6", font=("Segoe UI", 13, "bold")).pack(side="left")
         self.device_choice = ttk.Combobox(head, width=23, state="readonly")
         self.device_choice.pack(side="left", padx=(12, 5))
         self.refresh_button = ttk.Button(head, text="Làm mới", command=self.refresh_instances)
@@ -143,7 +147,7 @@ class App:
         foot.pack(fill="x", pady=(10, 0))
         self.state_label = ttk.Label(foot)
         self.state_label.pack(side="left")
-        self.stop_button = ttk.Button(foot, text="Dừng", command=lambda: self.commands.append("t"))
+        self.stop_button = ttk.Button(foot, text="Dừng", command=self.stopping.set)
         self.pause_button = ttk.Button(foot, command=self.pause_resume)
         self.start_button = ttk.Button(foot, text="Bắt đầu", command=self.start)
         for button in (self.stop_button, self.pause_button, self.start_button):
@@ -190,12 +194,16 @@ class App:
         except ValueError as error:
             messagebox.showerror("Không thể bắt đầu", str(error), parent=self.root)
             return
+        self.commands.clear()
+        self.stopping.clear()
         self.busy = True
         self.snapshot = {"status": Status.STARTING, "state": "Đang kết nối"}
         self.jobs.put_nowait(("run", (config, options)))
 
     def pause_resume(self):
         """Chuyển lệnh Pause/Resume cho đúng trạng thái đã xuất bản."""
+        if not self.busy or self.stopping.is_set() or self.closing.is_set():
+            return
         status = self.snapshot["status"]
         if status in (Status.RUNNING, Status.PAUSED):
             self.commands.append("p" if status is Status.RUNNING else "r")
@@ -228,7 +236,7 @@ class App:
 
     def _run(self, config, options):
         """Đưa phím GUI vào Core, trả tài nguyên rồi lưu snapshot cuối."""
-        runtime = Runtime(config, options, self.closing.is_set)
+        runtime = Runtime(config, options, lambda: self.closing.is_set() or self.stopping.is_set())
         first, publication, failed = True, 0., None
 
         def read_key():
@@ -241,6 +249,8 @@ class App:
             if tick >= publication:
                 self.snapshot = runtime_snapshot(runtime)
                 publication = tick + .25
+            if self.stopping.is_set():
+                return "q" if lifecycle.status is Status.STOPPED else "t"
             if first:
                 first = False
                 return "s"
@@ -253,7 +263,7 @@ class App:
 
         runtime.run(read_key)
         self.snapshot = runtime_snapshot(runtime)
-        if failed or runtime.lifecycle.session is None:
+        if failed or (runtime.lifecycle.session is None and not self.stopping.is_set() and not self.closing.is_set()):
             self.snapshot.update(status=Status.ERROR, state=failed or runtime.connection)
 
     def _apply_discovery(self):
@@ -296,7 +306,7 @@ class App:
         self.start_button.configure(state="normal" if editable and self.instances else "disabled")
         state = snapshot["status"]
         self.pause_button.configure(text="Tiếp tục" if state is Status.PAUSED else "Tạm dừng",
-                                    state="normal" if self.busy and state in (Status.RUNNING, Status.PAUSED) else "disabled")
+                                    state="normal" if self.busy and not self.stopping.is_set() and state in (Status.RUNNING, Status.PAUSED) else "disabled")
         self.stop_button.configure(state="normal" if self.busy else "disabled")
         for _ in range(min(150, len(self.lines))):
             self.logs.append(*self.lines.popleft())

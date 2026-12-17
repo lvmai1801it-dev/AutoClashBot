@@ -13,10 +13,11 @@ DISMISS = (516, 18)  # Điểm ngoài HUD xác minh trên MEmu 860×732.
 class StorageScan:
     """Đọc HOME một lần mỗi lượt về làng, giữ Max đã xác minh trong Session."""
 
-    def __init__(self, vision, controller, session):
+    def __init__(self, vision, controller, session, farm_targets=None):
         """Dùng dict của Session làm nguồn lưu duy nhất cho current và Max."""
         self.vision, self.controller, self.session = vision, controller, session
         self.builders = {}
+        self.farm_targets = farm_targets or {}
         self.left_home()
 
     def left_home(self):
@@ -28,10 +29,13 @@ class StorageScan:
     def invalidate(self):
         """Bỏ cache khi render hoặc làng không còn xác minh được là cùng phiên."""
         self.session.resources.clear()
+        self.session.farm_status.clear()
         self.left_home()
 
     def fresh(self):
         """Lấy mẫu mới khi Resume, không gửi lại thao tác còn chờ."""
+        if self.farm_targets and self.phase == "done":
+            self.phase = "initial"
         self._reset_probe()
         self.sent = now() if self.phase in ("opening", "closing", "closing_initial") else None
 
@@ -60,7 +64,21 @@ class StorageScan:
             current, maximum = values.get(key), values.get(f"{key}_max")
             actual = "N/A" if current is None else f"{current:,}"
             capacity = "N/A" if maximum is None else f"{maximum:,}"
-            percent = f"  {current / maximum:.2%}" if current is not None and maximum else ""
+            percent = f"  {current / maximum:.2%}" if current is not None and maximum and maximum > 0 else ""
+            if self.farm_targets:
+                target = self.farm_targets.get(key)
+                if target is None:
+                    status = "DISABLED"
+                elif current is None or current < 0 or maximum is None or maximum <= 0:
+                    status = "UNKNOWN"
+                elif current >= maximum:
+                    status = "FULL"
+                elif current * 100 >= maximum * target:
+                    status = "REACHED"
+                else:
+                    status = "FARMING"
+                self.session.farm_status[key] = status
+                percent += f" {status}"
             log.info("%-7s %12s / %12s%s", key.title(), actual, capacity, percent)
 
     def step(self, frame, cancelled, *, home_verified=False):
@@ -105,7 +123,8 @@ class StorageScan:
             self.attempts += 1
             self.probe = reading
             visible = sum(v is not None for v in stable.values())
-            if visible == len(stable) or (visible and self.attempts >= 3):
+            required_ready = all(stable.get(key) is not None for key in self.farm_targets)
+            if visible == len(stable) or (visible and required_ready and self.attempts >= 3):
                 first = not values
                 values.update(stable)
                 if any(v is None for v in stable.values()):
@@ -114,12 +133,16 @@ class StorageScan:
                 if first:
                     self.builders = self.vision.builder_status()
                     log.info("Builder/Lab/Pet: %s", self.builders)
-                self.todo = [key for key in STORAGE_ROWS if values.get(f"{key}_max") is None]
+                self.todo = [key for key in STORAGE_ROWS if (values.get(f"{key}_max") or 0) <= 0]
                 log.debug("HOME Max session=%s pending=%s", self.session.id[:8], self.todo)
                 self.phase = "ready"
             elif now()-self.ocr_started_at > 5:
                 values.update(stable)
                 self.vision.resource_evidence(frame.started_ns, stable)
+                if self.farm_targets:
+                    self.phase = "done"
+                    self._log_snapshot(frame)
+                    return True
                 raise RuntimeError("HOME chưa xác minh được HUD; không bấm xuyên lớp phủ.")
             return False
 

@@ -33,7 +33,7 @@ class Runtime:
         if options.observe or options.attack or options.search_only or options.storage:
             from vision.screen import Screen
             self.vision = Screen(options.model if self.battle_input else None)
-            self.vision.evidence_dir = options.evidence_dir
+
         if options.attack or options.search_only or options.storage:
             self.controller = GuestInput(self.device, lambda: self.lifecycle.status is Status.RUNNING)
 
@@ -62,7 +62,10 @@ class Runtime:
 
         args = self.options
         self.feature_session = self.lifecycle.session
-        storage = StorageScan(self.vision, self.controller, self.feature_session) if self.controller else None
+        if args.evidence_dir is not None:
+            self.vision.evidence_dir = args.evidence_dir / self.feature_session.id
+        storage = (StorageScan(self.vision, self.controller, self.feature_session,
+                               getattr(args, "farm_targets", None)) if self.controller else None)
         if args.storage:
             return storage
         return Attack(self.vision, self.controller, args.max_battles,
@@ -70,7 +73,10 @@ class Runtime:
                       loot_min={"gold": args.min_gold, "elixir": args.min_elixir, "dark": args.min_dark},
                       zoom_out=self.controller.zoom_out if self.battle_input else None,
                       storage=storage, search_only=args.search_only, loot_mode=args.loot_mode,
-                      session=self.feature_session, repeat_search=getattr(args, "repeat_search", False))
+                      session=self.feature_session, repeat_search=getattr(args, "repeat_search", False),
+                      total_search_limit=getattr(args, "total_search_limit", None),
+                      ignore_reached=getattr(args, "ignore_reached_resources", True),
+                      stop_when_reached=getattr(args, "stop_when_targets_reached", True))
 
     def _restore(self, main):
         """Giữ hành động đang chờ xác minh nhưng cấm thử gửi lại sau restore."""
@@ -98,7 +104,7 @@ class Runtime:
             if self.feature_session is not self.lifecycle.session:
                 self.feature = self._new_feature()
             if self.feature.step(frame, cancelled):
-                if not self.options.storage and self.feature.limit:
+                if not self.options.storage and self.feature.limit and not self.feature.stop_reason:
                     used, limit = self.feature.batch_searches, self.feature.limit
                     log.info("Đã dùng %d/%d lượt tìm (Find + Next) | %d trận đạt | %d trận chưa đạt",
                              used, limit, self.feature.completed, self.feature.partial)

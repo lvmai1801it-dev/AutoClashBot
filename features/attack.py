@@ -35,20 +35,28 @@ class Pending:
 
 class Attack:
     """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
-    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None, search_only=False, loot_mode="and", *, session=None, repeat_search=False):
+    def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None, search_only=False, loot_mode="and", *, session=None, repeat_search=False, total_search_limit=None,
+                 ignore_reached=True, stop_when_reached=True):
         """Khởi tạo trạng thái phiên, giới hạn tìm trận và cách nhận thưởng, điều kiện tài nguyên và bộ đếm OCR trinh sát."""
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.zoom_out, self.storage = zoom_out, storage
         self.search_only = search_only
         self.repeat_search = repeat_search and not search_only
         self.batch_start = 0
+        self.total_search_limit = total_search_limit
         self.scout_maps = []
         self.ocr_verified = 0
         self.scout_exit = False
         self.search_sent = 0.
-        self.stats = (session if session is not None else Session(wall_now())).stats
+        self.session = session if session is not None else Session(wall_now())
+        self.stats = self.session.stats
         self.reward_currency = reward_currency
         self.loot_min, self.loot_mode = loot_min or {}, loot_mode
+        self.effective_loot = self.loot_min
+        self.farm_targets = storage.farm_targets if storage else {}
+        self.ignore_reached, self.stop_when_reached = ignore_reached, stop_when_reached
+        self.home_admitted = False
+        self.stop_reason = None
         self.reward_wait = self.reward_troop = self.reward_probe = None
         self.reward_unverified = False
         self.popup_absent = self.menu_attempts = 0
@@ -74,10 +82,22 @@ class Attack:
         """Số lượt Find + Next đã dùng trong đợt hiện tại."""
         return self.started - self.batch_start
 
+    @property
+    def total_search_exhausted(self):
+        """Chặn lượt mới khi chạm trần toàn phiên của bài kiểm thử."""
+        return self.total_search_limit is not None and self.started >= self.total_search_limit
+
+    @property
+    def search_exhausted(self):
+        """Kiểm tra cả giới hạn đợt lẫn trần toàn phiên, nếu có."""
+        return self.total_search_exhausted or (self.limit is not None and self.batch_searches >= self.limit)
+
     def _reset_search_batch_at_home(self):
         """Chỉ gọi sau khi đã xác minh về làng và dùng hết lượt của đợt."""
         log.info("Đã dùng %d/%d lượt tìm, đã về làng: bắt đầu đợt mới từ 0/%d.",
                  self.batch_searches, self.limit, self.limit)
+        log.info("[SEARCH] Batch end used=%d ocr_verified=%d opponents=%d total=%d",
+                 self.batch_searches, self.ocr_verified, len(self.scout_maps), self.started)
         self.batch_start = self.started
         self.scout_maps.clear()
         self.ocr_verified = 0
@@ -120,9 +140,19 @@ class Attack:
     def log_summary(self):
         """Chốt trận đang đánh nếu phiên dừng sớm và ghi cùng số liệu mà GUI dùng."""
         if self.active and self.deployment_verified:
-            self.stats["partial"] += 1
+            self.session.mark_partial(self._partial_reason("SESSION_STOPPED"))
             self.active = False
-        log.info("[SESSION] Final %s", " ".join(f"{key}={value}" for key, value in self.stats.items()))
+        self.session.log_summary()
+
+    def _partial_reason(self, fallback):
+        """Ưu tiên lỗi quân cụ thể thay vì che bằng trạng thái kết thúc phiên."""
+        if self.event_reward or self.event_issue or any(name.startswith("event_") for _, name in self.unresolved_cards):
+            return "EVENT_TROOP_UNRESOLVED"
+        if self.reward_unverified:
+            return "REWARD_UNVERIFIED"
+        if self.unresolved_cards:
+            return "ARMY_UNRESOLVED"
+        return fallback
 
     def fresh(self):
         # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
@@ -133,6 +163,8 @@ class Attack:
         self.since = self.clock()
         if self.storage:
             self.storage.fresh()
+        if self.screen == "HOME":
+            self.home_admitted = False
 
     def _send(self, frame, cancelled, xy, name, verified, timeout, *, can_retry=None):
         # Ghi dấu trước I/O: timeout hoặc hủy có thể xảy ra sau khi DOWN đã đến.
@@ -151,6 +183,7 @@ class Attack:
             self.verified_hero_slots.clear()
             if self.storage:
                 self.storage.invalidate()
+            self.home_admitted = False
             log.info("Render HWND reacquired; checking fresh state before any new action.")
         self.hwnd = frame.hwnd
         started = perf_counter_ns()
@@ -167,6 +200,11 @@ class Attack:
                     self.storage.left_home()
                 elif not self.active and state == "LOADING":
                     self.storage.invalidate()
+                    self.home_admitted = False
+                elif self.farm_targets and state == "HOME":
+                    self.home_admitted = False
+                    if self.storage.phase == "done":
+                        self.storage.left_home()
                 elif state != "HOME":
                     self.storage.suspend_ocr()
         if not self.controller or cancelled():
@@ -204,10 +242,14 @@ class Attack:
         if state == "HOME":
             return self._home(frame, tick, cancelled)
         elif state == "ATTACK_MENU" and not self.active:
+            if self.farm_targets and not self.home_admitted:
+                raise RuntimeError("Smart Farm cần đọc kho tại HOME trước khi tìm trận.")
             self.menu_attempts = 0
             self._send(frame,cancelled,(146,494),"Tìm trận Battle thường",lambda s:s=="ARMY_CONFIRM",6)
         elif state == "ARMY_CONFIRM" and not self.active:
-            if self.limit is not None and self.batch_searches >= self.limit:
+            if self.farm_targets and not self.home_admitted:
+                raise RuntimeError("Smart Farm cần đọc kho tại HOME trước khi tìm trận.")
+            if self.search_exhausted:
                 return True
             self.reserve_search("find", tick)
             self.active = True
@@ -230,6 +272,8 @@ class Attack:
                             self.army_scanned,sorted(self.unresolved_cards))
             self.vision.evidence(self.started, "battle_result", (365, 566, 497, 616))
             self.results = True
+            if self.degraded:
+                self.vision.evidence(self.started, f"partial_result_{frame.id}", (365, 566, 497, 616))
             self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in HOME_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
             if tick-self.since > {"SEARCHING":60,"LOADING":20,"UNKNOWN":8}[state]:
@@ -246,19 +290,20 @@ class Attack:
             self.degraded |= not self.results
             self.vision.evidence(self.started, "home_verified", (21, 695, 89, 719))
             if self.degraded:
-                self.stats["partial"] += 1
+                self.session.mark_partial(self._partial_reason(
+                    "FINAL_SCAN_UNVERIFIED" if self.results else "RESULT_UNVERIFIED"))
                 log.warning("Returned home after partial battle; not counted as passed (%d).",self.partial)
             else:
                 self.stats["completed"] += 1
                 log.info("Hoàn thành trận số %d", self.completed)
             self.active = self.results = False
             self._reset_battle()
-        if self.storage and not self.storage.step(frame, cancelled, home_verified=True):
-            return False
+        if not self.home_ready(frame, cancelled):
+            return bool(self.stop_reason)
         if self.limit == 0:
             return False
-        if self.limit is not None and self.batch_searches >= self.limit:
-            if not self.repeat_search:
+        if self.search_exhausted:
+            if not self.repeat_search or self.total_search_exhausted:
                 return True
             self._reset_search_batch_at_home()
             return False
@@ -268,14 +313,39 @@ class Attack:
         self._send(frame,cancelled,(64,675),"Mở Battle thường",lambda s:s=="ATTACK_MENU",5)
         return False
 
+    def home_ready(self, frame, cancelled):
+        """Chỉ cho tìm/reset sau OCR HOME mới, rồi áp mục tiêu kho trước ngân sách."""
+        if cancelled() or (self.storage and not self.storage.step(frame, cancelled, home_verified=True)):
+            return False
+        if not self.farm_targets or self.home_admitted:
+            return True
+        status = self.session.farm_status
+        unknown = [key for key in self.farm_targets if status.get(key, "UNKNOWN") == "UNKNOWN"]
+        needed = [key for key in self.farm_targets if status.get(key) == "FARMING"]
+        if unknown:
+            self.stop_reason = "Chưa xác minh kho: " + ", ".join(unknown)
+        elif not needed and self.stop_when_reached:
+            self.stop_reason = "Đã đạt mục tiêu farm."
+        if self.stop_reason:
+            log.info("[FARM] %s Dừng tại HOME trước Find.", self.stop_reason)
+            return False
+        self.effective_loot = ({key: value if key in needed else 0 for key, value in self.loot_min.items()}
+                               if needed and self.ignore_reached else self.loot_min)
+        log.info("[FARM] Active targets=%s | Effective loot=%s (%s)",
+                 ", ".join(needed) or "--", self.effective_loot, self.loot_mode)
+        self.home_admitted = True
+        return True
+
     def _reset_battle(self):
         """Xóa trạng thái triển khai của một trận mà không đặt lại số lượt của phiên."""
+        self.event_issue = self.reward_unverified = False
         self.degraded = self.army_scanned = self.zoomed = self.rechecked_zone = False
         self.card = self.drops = self.verified_troops = self.rescans = 0
         self.points = self.deck = self.deck_probe = self.selected_card = None
         self.zoom_probe = self.retry_card = self.count_unread_since = None
         self.engaged_at = self.recovering_at = self.event_reward = None
-        self.loot_ok = not any(self.loot_min.values())
+        # Smart Farm ghi cả verdict OCR của đối thủ ngay cả khi không còn ngưỡng tối thiểu.
+        self.loot_ok = not self.farm_targets and not any(self.effective_loot.values())
         self.loot_probe = self.loot_since = None
         self.scout_retries = 0
         self.opponent_seen = self.deployment_verified = False
@@ -333,6 +403,9 @@ class Attack:
         """Giữ ô đang chọn nếu frame mới vẫn xác minh đúng quân và số còn lại."""
         self.deck_probe = None
         self.verified_hero_slots.clear()
+        # Đã quét xong và không còn thao tác hay phần thưởng chưa xác minh: không hủy chứng cứ cũ.
+        if self.army_scanned and not self.unresolved_cards and not self.event_reward and not self.reward_wait:
+            return
         self.army_scanned = False
         if self.card < len(self.deck):
             slot, role, name = self.deck[self.card]

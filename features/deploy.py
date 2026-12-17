@@ -19,7 +19,7 @@ def spell_targets(battle, name):
 def deploy(battle, state, frame, cancelled):
     """Điều phối zoom, lập điểm, chọn ô và thả sau khi điều kiện loot đã đạt."""
     if state == "IN_BATTLE" and battle.event_reward and battle.deck is not None:
-        confirm_event_troop(battle)
+        confirm_event_troop(battle, frame)
         return
     if battle.deck is not None and battle.card >= len(battle.deck):
         if state == "IN_BATTLE" and not battle.army_scanned:
@@ -99,6 +99,8 @@ def deploy_card(battle, frame, cancelled):
     i,role,name=battle.deck[battle.card]
     counted=role in ("troops","spells")
     if counted:
+        if not battle.vision.known(i,role,name):
+            return skip_card(battle, f"{name}: slot identity changed")
         count = battle.vision.troop_count(i)
         if count is None:
             tick = battle.clock()
@@ -121,7 +123,7 @@ def deploy_card(battle, frame, cancelled):
             return skip_card(battle, f"{name}: portrait not verified")
         def selected(s):
             """Xác minh ô dự kiến đã nổi viền trên màn hình trinh sát hoặc giao chiến."""
-            if s not in live or not battle.vision.selected(i):
+            if s not in live or not battle.vision.selected(i) or not battle.vision.known(i,role,name):
                 return False
             battle.selected_card = (i,role,name)
             return True
@@ -132,7 +134,7 @@ def deploy_card(battle, frame, cancelled):
         battle.selected_card = (i,role,name)
     points = spell_targets(battle, name) if role == "spells" else battle.points
     if not points:
-        raise RuntimeError("No verified spell targets inside the base.")
+        return skip_card(battle, "no verified target")
     if name == "rage":
         pt = spread_spell_point(points,battle.rage_attempted)
         if pt is None:
@@ -149,6 +151,8 @@ def deploy_card(battle, frame, cancelled):
         if s not in live:
             return False
         if counted:
+            if not battle.vision.known(i,role,name):
+                return False
             remaining = battle.vision.troop_count(i)
             if remaining == old and s == "IN_BATTLE" and battle.vision.selected(i):
                 stable_unchanged = unchanged_frame is not None and unchanged_frame < battle.last_id

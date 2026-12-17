@@ -33,14 +33,18 @@
 - Timeout OCR HOME tính từ frame đầu tiên thực sự được đọc, không tính thời gian chờ màn chính mở sau Start. Khi đang đọc mà frame rời HOME, `suspend_ocr()` bỏ lượt đọc dở nhưng giữ trạng thái popup chờ và Max.
 - Với log, tìm `[HOME] Resources updated` và các dòng `Mở Max` theo cùng session. DebugLog thêm kết quả OCR, thời gian chụp/đọc và danh sách Max còn thiếu. DebugLogImg lưu crop HOME/ROI và bảng Max, không lưu ảnh desktop.
 
+## Smart Farm
+
+Đặt phần trăm kho (1–100%) riêng với ngưỡng loot. Tab Tổng quan lấy trạng thái từ snapshot Session; không gọi OCR riêng. Kiểm tra không tốn Gold bằng chế độ Chỉ đọc tài nguyên và mục tiêu lần lượt thấp/cao hơn số đang thấy. Với Auto Attack, cần ngân sách riêng trước khi kiểm thử chuỗi Find/Next và kiểm tra lại Current sau trận. Log `[FARM]` và `[SEARCH]` cho biết mục tiêu và ngưỡng có hiệu lực, còn Max tiếp tục dùng cache của phiên.
+
 ## Xác minh sau thay đổi
 
 - `git status` trước khi sửa, `git diff --check` và rà diff trước khi bàn giao. Không cộng thay đổi không liên quan vào commit.
-- Với Search Only, chỉ chạy `run.bat --search-only --max-battles N --auto-start` nếu N lượt dò đã được phép (thay N bằng số thật). Dùng `--debug-log --evidence-dir <thư mục>` để đối chiếu frame, OCR từng dòng, thời gian tải, các lần thử lại và ảnh crop. Không dùng `--attack` để kiểm thử chỉ OCR. Kiểm tra Find + Next không quá N, không có deploy, đối thủ không trùng, số khớp ảnh, tự về HOME và Max không bị mở lại trong cùng phiên. Log `[SEARCH]` và crop chỉ hỗ trợ đối chiếu; số mắt đọc từ ảnh mới là đối chứng. Với bài chạy nền, xác minh HOME → Battle Menu → HOME khi render đã bị che trước khi dùng Gold. Dòng tổng kết tách lượt tìm, đối thủ thấy, OCR xác minh và OCR không đọc được. Xem [nghiệm thu P6.2.1](evidence/p6_2_1/validation_report.md).
+- Với Search Only, chỉ chạy `run.bat --search-only --max-battles N --auto-start` nếu N lượt dò đã được phép (thay N bằng số thật). Dùng `--debug-log --evidence-dir <thư mục>` để đối chiếu frame, OCR từng dòng, thời gian tải, các lần thử lại và ảnh crop. Không dùng `--attack` để kiểm thử chỉ OCR. Kiểm tra Find + Next không quá N, không có deploy, đối thủ không trùng, số khớp ảnh, tự về HOME và Max không bị mở lại trong cùng phiên. Log `[SEARCH]` và crop chỉ hỗ trợ đối chiếu; số mắt đọc từ ảnh mới là đối chứng. Với bài chạy nền, xác minh HOME → Battle Menu → HOME khi render đã bị che trước khi dùng Gold. Dòng tổng kết tách lượt tìm, đối thủ thấy, OCR xác minh và OCR không đọc được.
 - Chạy đúng chế độ qua `run.bat` trên MEmu thật. Với OCR độc lập chạy `--storage` tại HOME. Với OCR tích hợp chạy `--attack --max-battles 0` không cần model; khi kiểm tra refresh, đối chiếu lần tự đọc HOME sau một lượt mở menu miễn phí rồi quay về trong cùng phiên. Kiểm tra log không mở lại Max và ghi rõ đây không phải Return Home sau trận thật. Không Find, không mua/nâng cấp/tiêu Gems. Đối chiếu độc lập số nhìn thấy trên game với OCR từng mẫu. Chụp mới khi xác nhận kết quả sau sửa.
 - Để điều tra lỗi, xem dòng log quanh chuyển cảnh và hành động đang chờ xác minh; so crop trước/sau, số OCR, HWND, thời điểm và commit đã chạy. Giữ ảnh lỗi thật để replay; kết quả replay không thay kiểm thử thật. Khi đo hiệu năng, ghi cỡ mẫu, median/P95/max và điều kiện foreground/background.
 - Các bài test Python cũ trong [`tests/`](../tests) là di sản kỹ thuật; không dựa vào chúng để nghiệm thu tính năng mới và không tạo thêm mock. Nghiệm thu liên quan tới input cần kiểm tra không chiếm chuột hoặc ép focus và ghi riêng phần chưa quan sát.
-- Báo cáo/ảnh an toàn đặt cùng [`docs/evidence/`](evidence). Chỉ commit crop cần thiết, frame quyết định đã che HUD danh tính và CSV đã bỏ dữ liệu không liên quan; không commit file model, ảnh desktop, ảnh game chưa che, log thô hoặc dữ liệu tài khoản.
+- Giữ log chữ trong `logs/` và ảnh chẩn đoán trong `debug_images/<Session ID>/` (hoặc đích ảnh local đã chọn). Không commit log, ảnh, CSV benchmark, JSON runtime, dữ liệu tài khoản hoặc model local. Chỉ đưa source, tài liệu kỹ thuật cần thiết và template production vào Git.
 
 ### Kiểm tra khôi phục cửa sổ trên MEmu thật
 

@@ -27,17 +27,17 @@ def search_step(battle, frame, state, tick, cancelled):
     if battle._wait_for_action(state, frame, tick):
         return False
     if state == "HOME" and battle.scout_exit:
-        if battle.storage and not battle.storage.step(frame, cancelled, home_verified=True):
-            return False
-        if battle.repeat_search and battle.batch_searches == battle.limit:
+        if not battle.home_ready(frame, cancelled):
+            return bool(battle.stop_reason)
+        if battle.repeat_search and battle.batch_searches == battle.limit and not battle.total_search_exhausted:
             battle._reset_search_batch_at_home()
             return False
         stats = battle.stats
         log.info("[SEARCH] HOME searches_started=%d opponents_seen=%d "
                  "ocr_verified=%d ocr_unreadable=%d deployment=%d ocr_result=%s",
-                 battle.started, stats["seen"], battle.ocr_verified,
+                 battle.batch_searches, len(battle.scout_maps), battle.ocr_verified,
                  len(battle.scout_maps) - battle.ocr_verified, stats["deployed"],
-                 "VERIFIED" if battle.ocr_verified == battle.started == battle.limit else "PARTIAL")
+                 "VERIFIED" if battle.ocr_verified == battle.batch_searches == battle.limit else "PARTIAL")
         return True
     if state == "BATTLE_RESULT" and battle.scout_exit:
         battle._send(frame,cancelled,battle.vision.return_button,"Search Return Home",lambda s:s=="HOME",18)
@@ -79,10 +79,10 @@ def search_step(battle, frame, state, tick, cancelled):
         log.debug("[SEARCH] OCR attempt=%d frame=%d raw=%s previous=%s verified=%s fields=%s",
                   battle.started, frame.id, loot, previous, verified, fields)
     battle.loot_probe = loot
-    decision = check_loot(verified, battle.loot_min, battle.loot_mode)
+    decision = check_loot(verified, battle.effective_loot, battle.loot_mode)
     stable = all(value is not None for value in verified.values())
     # Search Only giữ số ở các ô lọc để đối chiếu cả AND và OR; ô tắt không chặn quyết định.
-    enabled = [key for key, minimum in battle.loot_min.items() if minimum]
+    enabled = [key for key, minimum in battle.effective_loot.items() if minimum]
     missing_sample = battle.search_only and any(verified.get(key) is None for key in (enabled or loot))
     if (decision == "UNREADABLE" or missing_sample) and tick-battle.loot_since < 4:
         battle.scout_retries += 1
@@ -94,17 +94,18 @@ def search_step(battle, frame, state, tick, cancelled):
     battle.scout_maps.append(stamp)
     battle.stats[decision.lower()] += 1
     battle.ocr_verified += int(stable)
+    battle.stats["ocr_verified"] = battle.stats.get("ocr_verified", 0) + int(stable)
     log.info("[SEARCH] Opponent %02d/%d frame=%d loot=%s ocr_ms=%.3f load_ms=%.1f retries=%d "
              "status=%s decision=%s mode=%s min=%s",
              number,battle.limit,frame.id,verified,duration,(battle.loot_since-battle.search_sent)*1000,
              battle.scout_retries,"VERIFIED" if stable else "UNREADABLE",
-             decision,battle.loot_mode,battle.loot_min)
+             decision,battle.loot_mode,battle.effective_loot)
     if decision == "ACCEPT" and not battle.search_only:
         battle.loot_ok = True
-    elif battle.batch_searches < battle.limit and battle.vision.scout_next_cost_is_gold(buttons[0]):
+    elif not battle.search_exhausted and battle.vision.scout_next_cost_is_gold(buttons[0]):
         next_opponent(battle,frame,cancelled,tick,buttons[0])
     else:
-        if battle.batch_searches < battle.limit:
+        if not battle.search_exhausted:
             log.warning("Search Next không xác minh được phí Gold; chỉ thoát, không tìm thêm.")
         battle.scout_exit = True
         battle.search_sent = tick
@@ -115,7 +116,7 @@ def search_step(battle, frame, state, tick, cancelled):
 
 def next_opponent(battle, frame, cancelled, tick, point):
     """Gửi một Next đã xác minh UI; đợi bản đồ mới đã rõ trước khi đọc OCR."""
-    if battle.pending or battle.batch_searches >= battle.limit:
+    if battle.pending or battle.search_exhausted:
         return
     battle.reserve_search("next", tick)
     battle._send(frame,cancelled,point,"Search Next",

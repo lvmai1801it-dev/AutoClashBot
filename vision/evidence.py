@@ -1,7 +1,5 @@
 """Lưu ảnh bằng chứng theo yêu cầu; không chụp thêm frame hoặc tạo OCR riêng."""
 import logging
-from pathlib import Path
-from tempfile import gettempdir
 from uuid import uuid4
 
 import cv2
@@ -48,10 +46,10 @@ def _save_crop(path, image):
     return True
 
 def save_reward_stall(screen, reason="reward-stall"):
-    """Giữ ảnh chẩn đoán riêng trong thư mục tạm nếu đã bật debug ảnh."""
+    """Giữ ảnh chẩn đoán riêng trong đúng thư mục phiên nếu đã bật debug ảnh."""
     if screen.evidence_dir is None:
         return
-    path = Path(gettempdir()) / f"AutoClashBot-{reason}-{uuid4().hex[:12]}.png"
+    path = screen.evidence_dir / "diagnostics" / f"{reason}-{uuid4().hex[:12]}.png"
     if screen._save_crop(path, screen.bgr):
         log.info("Đã lưu ảnh màn thưởng: %s", path)
 
@@ -60,8 +58,8 @@ def save_army_sample(screen, i):
     if screen.evidence_dir is None or not screen.remaining(i):
         return
     x = CARD_X[i]
-    folder = Path(gettempdir()) / "AutoClashBot-army-live"
-    path = folder / f"slot_{i+1:02d}.png"
+    folder = screen.evidence_dir / "diagnostics"
+    path = folder / f"slot_{i+1:02d}-{uuid4().hex[:12]}.png"
     if screen._save_crop(path, screen.bgr[653:702,x-31:x+31]):
         log.info("Saved live portrait crop: %s",path.name)
 

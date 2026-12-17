@@ -39,11 +39,16 @@ class Config:
             raise ValueError("Index MEmu phải là số nguyên không âm.")
 
 
+FARM_RESOURCES = ("gold", "elixir", "dark")
+
 GUI_DEFAULTS = {
     "mode": "storage", "loot_mode": "or", "min_gold": 500000,
     "min_elixir": 500000, "min_dark": 5000, "max_battles": 10,
     "model": "", "evidence_dir": "", "debug_log": False,
     "debug_image": False, "auto_restore": True, "memu_index": None, "repeat_search": False,
+    "smart_farm_enabled": False, "ignore_reached_resources": True, "stop_when_targets_reached": True,
+    **{f"farm_{key}_enabled": True for key in FARM_RESOURCES},
+    **{f"farm_{key}_target": 100 for key in FARM_RESOURCES},
 }
 
 
@@ -96,6 +101,19 @@ def gui_options(values, config):
         raise ValueError("Chế độ hoặc phép lọc không hợp lệ.")
     if mode != "storage" and not int(values["max_battles"]):
         raise ValueError("Đặt giới hạn lượt tìm dương cho chế độ này.")
+    flags = ("smart_farm_enabled", "ignore_reached_resources", "stop_when_targets_reached",
+             *(f"farm_{key}_enabled" for key in FARM_RESOURCES))
+    if any(type(values.get(key, GUI_DEFAULTS[key])) is not bool for key in flags):
+        raise ValueError("Công tắc Smart Farm không hợp lệ.")
+    targets = {}
+    for key in FARM_RESOURCES:
+        raw = str(values.get(f"farm_{key}_target", 100)).strip()
+        if not (raw.isascii() and raw.isdecimal() and len(raw) <= 3 and 1 <= int(raw) <= 100):
+            raise ValueError("Mục tiêu kho phải là số nguyên từ 1 đến 100%.")
+        if values.get(f"farm_{key}_enabled", True):
+            targets[key] = int(raw)
+    if values.get("smart_farm_enabled") and not targets:
+        raise ValueError("Smart Farm cần ít nhất một tài nguyên.")
     opts = SimpleNamespace(
         observe=False, storage=False, attack=mode != "search", search_only=mode == "search",
         max_battles=0 if mode == "storage" else int(values["max_battles"]),
@@ -106,6 +124,9 @@ def gui_options(values, config):
                       else DEBUG_IMAGE_DIR) if values["debug_image"] else None,
         auto_restore=values["auto_restore"], manual_rewards=False, auto_start=False,
         repeat_search=mode == "attack" and values.get("repeat_search") is True,
+        farm_targets=targets if values.get("smart_farm_enabled") and mode != "search" else None,
+        ignore_reached_resources=values.get("ignore_reached_resources", True),
+        stop_when_targets_reached=values.get("stop_when_targets_reached", True),
     )
     validate_options(opts, config)
     return opts

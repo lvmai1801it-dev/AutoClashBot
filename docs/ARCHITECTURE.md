@@ -1,6 +1,6 @@
 # Kiến trúc AutoClashBot
 
-AutoClashBot là ứng dụng console Python trên Windows. Một vòng lặp điều phối mỗi phiên; không cần dịch vụ nền, database hoặc thread nhận diện riêng.
+AutoClashBot là ứng dụng Python trên Windows, chạy qua GUI hoặc console. Một vòng lặp điều phối mỗi phiên; không cần dịch vụ nền, database hoặc thread nhận diện riêng.
 
 ```mermaid
 flowchart TD
@@ -54,6 +54,10 @@ Trong Battle, bot chỉ tính một trận đạt sau xác minh quân/nhân vậ
 Trong phiên có input, `StorageScan` kiểm tra HOME, đọc số hiện tại trên các frame mới và chỉ mở popup của Max còn thiếu. Sau khi đọc mỗi popup, đóng và xác minh trước khi chuyển sang ô khác. Trong Battle, các màn quà/rương HOME đã nhận diện được xử lý theo cấu hình thưởng trước bước này. Khi về làng, đọc lại số hiện tại, không mở các Max đã xác minh. Đứng yên ở HOME không lặp OCR. Các pha dùng chung vòng lặp, không chờ blocking và không cho Battle bấm đồng thời.
 
 `Session.resources` giữ sáu số trong RAM. Giá trị `None` là chưa xác minh, khác 0; log hiển thị `N/A`. Đồng hồ timeout OCR chỉ bắt đầu khi đọc frame HOME đầu tiên. Nếu mất trạng thái HOME giữa lượt đọc, bỏ mẫu và đồng hồ của lượt đó, giữ Max và không phát lại thao tác popup đang đợi. Thử lại có giới hạn, không bấm đoán nếu popup không đúng. Pause/Resume giữ cả phiên và pha đang chờ xác minh. Stop/Start xóa cache bằng phiên mới; khi render đổi hoặc nguồn màn làng không còn tin cậy thì hủy dữ liệu phiên trước khi đọc lại. Không hỗ trợ đổi tài khoản trong phiên.
+
+### Smart Resource Farming
+
+Smart Farm mặc định tắt. Tab Tấn công đặt mục tiêu 1–100% của kho cá nhân, độc lập với loot đối thủ. Sau mỗi lần đọc HOME, StorageScan phân loại kho đầy, đạt mục tiêu, chưa đạt, chưa xác minh hoặc không chọn. Một kho chưa xác minh chặn tìm mới; không dùng Current cũ. Gate HOME trong Attack ưu tiên mục tiêu trước giới hạn và lặp đợt. Khi cần, bộ lọc hiệu lực bỏ ngưỡng kho đã đạt, đi qua cùng `check_loot()` của AND/OR và không ghi đè cấu hình loot. Chỉ tìm đối thủ vẫn dùng bộ lọc gốc. Chỉ đọc tài nguyên có thể kiểm tra mục tiêu mà không vào Battle.
 
 ## OCR và chọn đối thủ
 

@@ -227,7 +227,7 @@ def troop_count(screen, i):
     if not screen.remaining(i):
         # Ice Minion x18 can be paler than the live-card color gate. Require
         # the exact portrait and agreement of both positive-count profiles.
-        if any(screen._portrait(i, art) >= .90
+        if screen.gray is not None and any(screen._portrait(i, art) >= .90
                for _, art in screen._unit_art("troops", "event_ice_minion")):
             value = screen.ocr_text(roi, "coc-t-b")
             if (value.isascii() and value.isdigit() and 1 <= int(value) <= 999
