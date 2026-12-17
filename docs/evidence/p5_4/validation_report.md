@@ -57,3 +57,7 @@ Dùng `run.bat --observe --debug-log --evidence-dir <thư_mục>` kiểm tra S �
 - Smoke MEmu bản mới, n=37 khi bật DebugLog: capture trung vị 4,20 ms, max 8,53 ms; vòng xử lý trung vị 31 ms, max 109 ms. Chưa đo đối chứng capture/loop, RAM/CPU hoặc chi phí ghi ảnh theo trận. Không tuyên bố cải thiện các phần đó.
 
 Khi được cấp lượt mới, runner thật vẫn là `run.bat --attack --model "<deploy_zone.onnx>" --max-battles <lượt_đã_duyệt>` với `AUTOCLASH_MEMU_INDEX=2`. P5.4 chưa chạy lệnh đánh và chưa nghiệm thu 10 trận.
+
+## Live follow-up
+
+See [the 2026-12-17 live batch](live/validation_report.md): 3/10 searches, 2 PASS, 1 INTERRUPTED.
