@@ -17,16 +17,13 @@ def spell_targets(battle, name):
 
 
 def deploy(battle, state, frame, cancelled):
-    """Điều phối đọc loot, zoom, lập điểm, chọn ô và thả; không vượt điều kiện của màn hình hiện tại."""
+    """Điều phối zoom, lập điểm, chọn ô và thả sau khi điều kiện loot đã đạt."""
     if state == "IN_BATTLE" and battle.event_reward and battle.deck is not None:
         confirm_event_troop(battle)
         return
     if battle.deck is not None and battle.card >= len(battle.deck):
         if state == "IN_BATTLE" and not battle.army_scanned:
             scan_army(battle)
-        return
-    if not battle.loot_ok:
-        check_loot(battle, state, frame, cancelled)
         return
     if battle.zoom_out and not battle.zoomed and not zoom_ready(battle, state, cancelled):
         return
@@ -41,7 +38,6 @@ def deploy(battle, state, frame, cancelled):
         return
     if not battle.points:
         raise RuntimeError("No verified ONNX deployment edge after two frames; no Next or drop.")
-    battle.consecutive_skips=0
     if battle.deck is None:
         deck = battle.vision.deck()
         # Scout can be visible before clouds uncover the rightmost cards.
@@ -68,26 +64,19 @@ def deploy(battle, state, frame, cancelled):
     deploy_card(battle, frame, cancelled)
 
 
-def check_loot(battle, state, frame, cancelled):
-    """Dò loot ổn định từ frame trinh sát; chỉ bỏ qua đối thủ trong giới hạn lượt được giao."""
-    if state != "OPPONENT_FOUND":
-        raise RuntimeError("Đã vào trận trước khi xác minh OCR loot; không thả quân.")
-    now = battle.clock()
-    if battle.loot_since is None:
-        battle.loot_since = now
-    loot = battle.vision.resources(enemy=True)
-    readable = all(loot.get(key) is not None for key,minimum in battle.loot_min.items() if minimum)
-    if readable and loot == battle.loot_probe:
-        battle.loot_ok = all(loot.get(key, 0) >= minimum for key,minimum in battle.loot_min.items() if minimum)
-        log.info("OCR loot=%s | ngưỡng=%s | %s",loot,battle.loot_min,
-                 "ĐẠT" if battle.loot_ok else "KHÔNG ĐẠT")
-        if not battle.loot_ok:
-            battle._next(frame,cancelled,"Bỏ qua đối thủ không đạt ngưỡng loot")
-        return
-    battle.loot_probe = loot if readable else None
-    if now-battle.loot_since > 4:
-        battle._next(frame,cancelled,"Bỏ qua đối thủ chưa xác minh được OCR loot")
-    return
+def check_loot(loot, loot_min, mode):
+    """Trả ACCEPT, REJECT hoặc UNREADABLE chỉ từ số đã xác minh của tài nguyên bật."""
+    checks = [None if loot.get(key) is None else loot[key] >= minimum
+              for key, minimum in loot_min.items() if minimum]
+    if not checks:
+        return "ACCEPT"
+    if mode == "or":
+        if True in checks:
+            return "ACCEPT"
+        return "UNREADABLE" if None in checks else "REJECT"
+    if False in checks:
+        return "REJECT"
+    return "UNREADABLE" if None in checks else "ACCEPT"
 
 
 def zoom_ready(battle, state, cancelled):

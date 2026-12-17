@@ -536,12 +536,17 @@ class Screen:
         return rows
 
     def scout_evidence(self, number, loot, duration):
-        """Ghi ảnh loot và ô số, không chứa tên người chơi, clan hoặc toàn bản đồ."""
+        """Ghi frame quyết định đã che HUD danh tính, cùng ảnh loot và các ROI số."""
         if self.evidence_dir is None:
             return
         # Dòng cuối dừng ở y149, trước tên/cúp. Vùng x200 không chứa tên người chơi.
         path = self.evidence_dir / f"opponent_{number:02d}"
         crop = self.bgr[48:149,14:200]
+        game = self.bgr.copy()
+        game[:48, :] = 0
+        game[149:258, :530] = 0  # Tên, clan và định danh HUD đối thủ.
+        game[:155, 650:] = 0  # Không lưu HUD tài khoản nếu có.
+        self._save_crop(path/"decision.png", game)
         self._save_crop(path/"resources.png", crop)
         canvas = cv2.copyMakeBorder(crop,0,18,0,160,cv2.BORDER_CONSTANT)
         for name,((x,y,r,b),_) in self.enemy_loot_rois().items():

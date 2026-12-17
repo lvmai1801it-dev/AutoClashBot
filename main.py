@@ -35,6 +35,7 @@ def main(argv=()) -> int:
     parser.add_argument("--min-gold", type=int, default=50000)
     parser.add_argument("--min-elixir", type=int, default=50000)
     parser.add_argument("--min-dark", type=int, default=0)
+    parser.add_argument("--loot-mode", choices=("and", "or"), default="and")
     args = parser.parse_args(argv)
     loot_min = {"gold": args.min_gold, "elixir": args.min_elixir, "dark": args.min_dark}
     if any(v < 0 for v in loot_min.values()):
@@ -44,6 +45,8 @@ def main(argv=()) -> int:
     search = args.attack or args.search_only
     if args.search_only and not (args.max_battles and args.max_battles > 0):
         parser.error("--search-only cần giới hạn --max-battles dương")
+    if args.attack and args.max_battles is None:
+        parser.error("--attack cần giới hạn --max-battles")
     battle_input = args.attack and args.max_battles != 0
     if battle_input and (not args.model or not args.model.is_file()):
         parser.error("--attack cần --model trỏ tới deploy_zone.onnx đã xác minh")
@@ -147,7 +150,7 @@ def main(argv=()) -> int:
                            Attack(vision, controller, args.max_battles,
                                   reward_currency=not (args.manual_rewards or args.search_only), loot_min=loot_min,
                                   zoom_out=controller.zoom_out if battle_input else None, storage=storage,
-                                  search_only=args.search_only))
+                                  search_only=args.search_only, loot_mode=args.loot_mode))
             if feature.step(frame, cancelled or (lambda: False)):
                 if args.attack:
                     log.info("Đã đạt giới hạn phiên: %d/%d chu kỳ", feature.completed, feature.started)

@@ -1,0 +1,11 @@
+opponent,time_ict,frame,layout,gold_game,gold_ocr,elixir_game,elixir_ocr,dark_game,dark_ocr,ocr_ms,load_ms,retries,status,and_expected,or_expected,decision_live,reason,evidence
+1,16:46:46.407,42,normal,527103,527103,530311,530311,7446,7446,14.723,2109.0,1,VERIFIED,ACCEPT,ACCEPT,ACCEPT,all_meet_threshold,opponent_01/decision.png
+2,16:46:52.027,84,normal,360786,360786,288566,288566,4763,4763,10.365,5516.0,1,VERIFIED,REJECT,REJECT,REJECT,below: gold elixir dark,opponent_02/decision.png
+3,16:46:54.725,103,normal,417417,417417,394292,394292,3064,3064,9.337,2562.0,1,VERIFIED,REJECT,REJECT,REJECT,below: gold elixir dark,opponent_03/decision.png
+4,16:47:00.955,149,normal,202795,202795,187197,187197,7554,7554,8.791,6109.0,1,VERIFIED,REJECT,ACCEPT,REJECT,below: gold elixir,opponent_04/decision.png
+5,16:47:03.653,168,normal,209729,209729,712775,712775,4833,4833,9.191,2579.0,1,VERIFIED,REJECT,ACCEPT,REJECT,below: gold dark,opponent_05/decision.png
+6,16:47:10.145,217,normal,864880,864880,868145,868145,10401,10401,14.428,6328.0,1,VERIFIED,ACCEPT,ACCEPT,ACCEPT,all_meet_threshold,opponent_06/decision.png
+7,16:47:12.818,234,normal,1826777,1826777,866789,866789,10267,10267,37.709,2516.0,1,VERIFIED,ACCEPT,ACCEPT,ACCEPT,all_meet_threshold,opponent_07/decision.png
+8,16:47:19.520,281,normal,308745,308745,446715,446715,6928,6928,43.29,6484.0,1,VERIFIED,REJECT,ACCEPT,REJECT,below: gold elixir,opponent_08/decision.png
+9,16:47:23.731,305,normal,53032,53032,159896,159896,1225,1225,28.513,4156.0,1,VERIFIED,REJECT,REJECT,REJECT,below: gold elixir dark,opponent_09/decision.png
+10,16:47:26.763,323,normal,776068,776068,914355,914355,10716,10716,19.505,2906.0,1,VERIFIED,ACCEPT,ACCEPT,ACCEPT,all_meet_threshold,opponent_10/decision.png

@@ -48,7 +48,7 @@ set "AUTOCLASH_MEMU_INDEX=2"
 run.bat --search-only --max-battles 10 --auto-start --debug-log --evidence-dir "%TEMP%\AutoClashBot-Scout"
 ```
 
-Số 10 là ví dụ; thay cả index và giới hạn cho phù hợp. Bỏ `--auto-start` nếu muốn nhấn S để bắt đầu. Bot ghi Gold, Elixir và Dark Elixir trên màn trinh sát đã xác minh. Chỉ bấm Next khi đọc được trạng thái và xác nhận phí bằng Gold; hết giới hạn hoặc không xác minh phí thì thoát về làng. Khi bật DebugLogImg, chỉ lưu crop tài nguyên đối thủ và ROI số.
+Số 10 là ví dụ; thay cả index và giới hạn cho phù hợp. Bỏ `--auto-start` nếu muốn nhấn S để bắt đầu. Search Only và Attack dùng chung bộ lọc: `--min-gold`, `--min-elixir`, `--min-dark` (mặc định 50.000 / 50.000 / 0). Ngưỡng 0 bỏ qua, bằng ngưỡng là đạt. `--loot-mode and` mặc định yêu cầu tất cả tài nguyên bật đạt; `--loot-mode or` chỉ cần một. Search Only ghi quyết định nhưng vẫn Next cả khi ACCEPT để thu mẫu. Attack chỉ triển khai khi đạt bộ lọc; cả hai chế độ yêu cầu giới hạn lượt và chỉ Next khi xác minh phí Gold. Không đủ ngân sách hoặc phí chưa rõ thì thoát bằng End Battle đã nhận diện và về làng. DebugLogImg lưu frame game đã che HUD danh tính và crop OCR.
 
 ## Nhật ký và lỗi thường gặp
 

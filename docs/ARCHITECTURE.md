@@ -49,9 +49,9 @@ Trong phiên có input, `StorageScan` kiểm tra HOME, đọc số hiện tại 
 
 `Session.resources` giữ sáu số trong RAM. Giá trị `None` là chưa xác minh, khác 0; log hiển thị `N/A`. Đồng hồ timeout OCR chỉ bắt đầu khi đọc frame HOME đầu tiên. Nếu mất trạng thái HOME giữa lượt đọc, bỏ mẫu và đồng hồ của lượt đó, giữ Max và không phát lại thao tác popup đang đợi. Thử lại có giới hạn, không bấm đoán nếu popup không đúng. Pause/Resume giữ cả phiên và pha đang chờ xác minh. Stop/Start xóa cache bằng phiên mới; khi render đổi hoặc nguồn màn làng không còn tin cậy thì hủy dữ liệu phiên trước khi đọc lại. Không hỗ trợ đổi tài khoản trong phiên.
 
-## OCR đối thủ (Search Only)
+## OCR và chọn đối thủ
 
-`Attack._search()` chạy nhánh riêng sau khi bắt đầu dò đối thủ; không gọi `deploy()` và không nạp ONNX. Đọc đúng khung trinh sát đã thấy Next/End Battle và biểu tượng tài nguyên không bị mây che; dùng dấu vân tay từ ảnh HUD để không đếm lại cùng đối thủ. `Screen.enemy_loot_rois()` cắt ROI số, tránh huy hiệu x2; `Screen.resources(enemy=True)` dùng chung đường OCR loot với Battle. Ưu tiên hai frame OCR khớp, chờ có giới hạn và ghi `UNREADABLE` nếu chưa xác minh.
+`Attack._search()` dùng chung cho Search Only và Auto Attack có lọc; chờ cả Next/End Battle và HUD không bị mây rồi so từng giá trị trên hai frame. `check_loot()` chỉ nhận số ổn định, bỏ qua ngưỡng 0 và trả ACCEPT, REJECT hoặc UNREADABLE theo AND/OR. Bản đồ mới được xác minh trên frame rõ sau Next; không dùng lại số cũ. Search Only ghi quyết định nhưng không gọi deploy hoặc nạp ONNX. Auto Attack chỉ chuyển sang deploy khi ACCEPT, hoặc khi mọi bộ lọc đều tắt. Tính đủ lượt Find/Next thay vì giới hạn hai lần REJECT liên tiếp.
 
 Chỉ bấm Next ở nút đã nhận diện khi còn ngân sách Find/Next và thấy dấu hiệu phí Gold. Hết lượt hoặc phí chưa xác minh thì bấm End Battle đã nhận diện, đợi Result/HOME theo trạng thái thực. Nếu đồng hồ đưa game vào trận, chỉ thoát khi thấy nút thoát đã xác minh; không thao tác thanh quân. Khi thấy HOME, nhường `StorageScan` đọc lại tài nguyên hiện tại và dùng Max của cùng Session trước khi dừng.
 

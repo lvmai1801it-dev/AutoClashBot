@@ -1,0 +1,103 @@
+time_ict,event
+16:46:37.516,Màn hình: HOME
+16:46:37.895,"HOME Max session=3c78f5bb pending=['gold', 'elixir', 'dark']"
+16:46:38.381,Mở Max gold session=3c78f5bb frame=437413871049000
+16:46:39.641,Mở Max elixir session=3c78f5bb frame=437415137965000
+16:46:40.982,Mở Max dark session=3c78f5bb frame=437416340222000
+16:46:42.344,[HOME] Resources updated session=3c78f5bb frame=437418226557200
+16:46:43.082,Màn hình: UNKNOWN
+16:46:43.263,Màn hình: ATTACK_MENU
+16:46:43.979,Màn hình: ARMY_CONFIRM
+16:46:44.101,Search budget reserved: 1/10 (Find)
+16:46:44.594,Màn hình: HOME
+16:46:44.830,Màn hình: UNKNOWN
+16:46:45.088,Màn hình: SEARCHING
+16:46:45.207,Màn hình: UNKNOWN
+16:46:46.082,Màn hình: OPPONENT_FOUND
+16:46:46.407,"[SEARCH] Opponent 01/10 frame=42 loot={'gold': 527103, 'elixir': 530311, 'dark': 7446} ocr_ms=14.723 load_ms=2109.0 retries=1 status=VERIFIED decision=ACCEPT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:46:46.407,Search budget reserved: 2/10 (Next)
+16:46:46.761,Search Next | frame 42
+16:46:46.796,Màn hình: UNKNOWN
+16:46:46.910,Màn hình: OPPONENT_FOUND
+16:46:47.040,Màn hình: UNKNOWN
+16:46:47.292,Màn hình: SEARCHING
+16:46:50.715,Màn hình: UNKNOWN
+16:46:51.452,Màn hình: OPPONENT_FOUND
+16:46:51.716,Đã xác nhận Search Next trên frame 82
+16:46:52.027,"[SEARCH] Opponent 02/10 frame=84 loot={'gold': 360786, 'elixir': 288566, 'dark': 4763} ocr_ms=10.365 load_ms=5516.0 retries=1 status=VERIFIED decision=REJECT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:46:52.027,Search budget reserved: 3/10 (Next)
+16:46:52.359,Search Next | frame 84
+16:46:52.392,Màn hình: UNKNOWN
+16:46:52.523,Màn hình: OPPONENT_FOUND
+16:46:52.653,Màn hình: UNKNOWN
+16:46:52.903,Màn hình: SEARCHING
+16:46:53.272,Màn hình: UNKNOWN
+16:46:54.151,Màn hình: OPPONENT_FOUND
+16:46:54.410,Đã xác nhận Search Next trên frame 101
+16:46:54.725,"[SEARCH] Opponent 03/10 frame=103 loot={'gold': 417417, 'elixir': 394292, 'dark': 3064} ocr_ms=9.337 load_ms=2562.0 retries=1 status=VERIFIED decision=REJECT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:46:54.725,Search budget reserved: 4/10 (Next)
+16:46:55.183,Search Next | frame 103
+16:46:55.228,Màn hình: UNKNOWN
+16:46:55.342,Màn hình: OPPONENT_FOUND
+16:46:55.465,Màn hình: UNKNOWN
+16:46:55.717,Màn hình: SEARCHING
+16:46:59.602,Màn hình: UNKNOWN
+16:47:00.518,Màn hình: OPPONENT_FOUND
+16:47:00.647,Đã xác nhận Search Next trên frame 147
+16:47:00.955,"[SEARCH] Opponent 04/10 frame=149 loot={'gold': 202795, 'elixir': 187197, 'dark': 7554} ocr_ms=8.791 load_ms=6109.0 retries=1 status=VERIFIED decision=REJECT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:47:00.955,Search budget reserved: 5/10 (Next)
+16:47:01.308,Search Next | frame 149
+16:47:01.339,Màn hình: UNKNOWN
+16:47:01.833,Màn hình: SEARCHING
+16:47:02.338,Màn hình: UNKNOWN
+16:47:03.102,Màn hình: OPPONENT_FOUND
+16:47:03.347,Đã xác nhận Search Next trên frame 166
+16:47:03.653,"[SEARCH] Opponent 05/10 frame=168 loot={'gold': 209729, 'elixir': 712775, 'dark': 4833} ocr_ms=9.191 load_ms=2579.0 retries=1 status=VERIFIED decision=REJECT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:47:03.653,Search budget reserved: 6/10 (Next)
+16:47:03.984,Search Next | frame 168
+16:47:04.023,Màn hình: UNKNOWN
+16:47:04.153,Màn hình: OPPONENT_FOUND
+16:47:04.263,Màn hình: UNKNOWN
+16:47:04.511,Màn hình: SEARCHING
+16:47:08.667,Màn hình: UNKNOWN
+16:47:09.554,Màn hình: OPPONENT_FOUND
+16:47:09.824,Đã xác nhận Search Next trên frame 215
+16:47:10.145,"[SEARCH] Opponent 06/10 frame=217 loot={'gold': 864880, 'elixir': 868145, 'dark': 10401} ocr_ms=14.428 load_ms=6328.0 retries=1 status=VERIFIED decision=ACCEPT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:47:10.146,Search budget reserved: 7/10 (Next)
+16:47:10.615,Search Next | frame 217
+16:47:10.658,Màn hình: UNKNOWN
+16:47:12.338,Màn hình: OPPONENT_FOUND
+16:47:12.475,Đã xác nhận Search Next trên frame 232
+16:47:12.818,"[SEARCH] Opponent 07/10 frame=234 loot={'gold': 1826777, 'elixir': 866789, 'dark': 10267} ocr_ms=37.709 load_ms=2516.0 retries=1 status=VERIFIED decision=ACCEPT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:47:12.819,Search budget reserved: 8/10 (Next)
+16:47:13.425,Search Next | frame 234
+16:47:13.480,Màn hình: UNKNOWN
+16:47:13.964,Màn hình: SEARCHING
+16:47:17.607,Màn hình: UNKNOWN
+16:47:18.874,Màn hình: OPPONENT_FOUND
+16:47:19.005,Đã xác nhận Search Next trên frame 279
+16:47:19.520,"[SEARCH] Opponent 08/10 frame=281 loot={'gold': 308745, 'elixir': 446715, 'dark': 6928} ocr_ms=43.290 load_ms=6484.0 retries=1 status=VERIFIED decision=REJECT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:47:19.521,Search budget reserved: 9/10 (Next)
+16:47:20.342,Search Next | frame 281
+16:47:20.551,Màn hình: UNKNOWN
+16:47:20.991,Màn hình: SEARCHING
+16:47:21.299,Màn hình: UNKNOWN
+16:47:23.310,Màn hình: OPPONENT_FOUND
+16:47:23.441,Đã xác nhận Search Next trên frame 303
+16:47:23.731,"[SEARCH] Opponent 09/10 frame=305 loot={'gold': 53032, 'elixir': 159896, 'dark': 1225} ocr_ms=28.513 load_ms=4156.0 retries=1 status=VERIFIED decision=REJECT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:47:23.731,Search budget reserved: 10/10 (Next)
+16:47:24.449,Search Next | frame 305
+16:47:24.662,Màn hình: UNKNOWN
+16:47:24.882,Màn hình: SEARCHING
+16:47:25.274,Màn hình: UNKNOWN
+16:47:26.281,Màn hình: OPPONENT_FOUND
+16:47:26.415,Đã xác nhận Search Next trên frame 321
+16:47:26.763,"[SEARCH] Opponent 10/10 frame=323 loot={'gold': 776068, 'elixir': 914355, 'dark': 10716} ocr_ms=19.505 load_ms=2906.0 retries=1 status=VERIFIED decision=ACCEPT mode=and min={'gold': 500000, 'elixir': 500000, 'dark': 5000}"
+16:47:27.265,Search End Battle | frame 323
+16:47:27.817,Màn hình: UNKNOWN
+16:47:29.103,Màn hình: HOME
+16:47:29.105,Đã xác nhận Search End Battle trên frame 338
+16:47:29.860,HOME Max session=3c78f5bb pending=[]
+16:47:30.008,[HOME] Resources updated session=3c78f5bb frame=437465837376800
+16:47:30.015,[SEARCH] HOME searches_started=10 opponents_seen=10 ocr_verified=10 ocr_unreadable=0 deployment=0 ocr_result=VERIFIED
+16:47:30.045,Đã đóng CoC Core
