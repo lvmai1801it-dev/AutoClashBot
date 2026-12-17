@@ -1,4 +1,4 @@
-"""Choose one map edge from points already validated by the ONNX mask."""
+"""Từ mask ONNX, chọn một mép triển khai và các điểm phép hợp lệ trên bản đồ."""
 import logging
 from itertools import combinations
 from math import dist, hypot
@@ -11,6 +11,7 @@ log = logging.getLogger("coc.SCREEN")
 
 
 def choose_side(points, cx, cy, collectors):
+    """Chia các điểm quanh tâm theo phía; chọn nhóm gần kho và lấy mẫu phủ đều mép."""
     sides = {}
     for x, y in points:
         sides.setdefault((x >= cx, y >= cy), []).append((x, y))
@@ -19,6 +20,7 @@ def choose_side(points, cx, cy, collectors):
         return []
 
     def score(side):
+        """Chấm điểm phía theo khoảng cách tới kho, trọng số mẫu và số điểm khả dụng."""
         near = sum(
             (1-confidence) * max(0, 1-min(hypot(x-u, y-v) for x, y in side)/185)
             for confidence, u, v, _ in collectors
@@ -31,6 +33,7 @@ def choose_side(points, cx, cy, collectors):
 
 
 def inner_points(safe, points, cx, cy):
+    """Lấy ứng viên phép bên trong vùng an toàn, dọc theo hướng thả và ngoài phần HUD."""
     out = []
     for x,y in points:
         # Project along each troop lane into the base, outside the HUD.
@@ -50,7 +53,7 @@ def inner_points(safe, points, cx, cy):
 
 
 def rage_line(safe, troop_points, cx, cy):
-    """One straight row parallel to the deployed troop edge, shifted into the base."""
+    """Tạo hàng điểm Rage song song với mép thả và dịch vào trong vùng làng đã xác minh."""
     if len(troop_points) < 2:
         return []
     start, end = max(combinations(troop_points, 2), key=lambda pair: dist(*pair))
@@ -72,6 +75,7 @@ def rage_line(safe, troop_points, cx, cy):
 
 
 def plan_deployment(zone, bgr, resource_hits):
+    """Chạy ONNX trên frame BGR, kiểm mask rồi trả các điểm quân, phép và Rage."""
     start = perf_counter()
     image = bgr[:,:,::-1].astype(np.float32) / 255
     mean = np.array([.485,.456,.406], np.float32)
@@ -130,7 +134,7 @@ def plan_deployment(zone, bgr, resource_hits):
 
 
 def spread_spell_point(points, placed):
-    """Use the most separated remaining safe point, including both ends of the lane."""
+    """Chọn điểm phép chưa dùng cách xa nhất các điểm đã thả để tránh dồn cùng chỗ."""
     if not placed:
         return max(points, key=lambda p: max(hypot(p[0]-x,p[1]-y) for x,y in points), default=None)
     return max((p for p in points if p not in placed),

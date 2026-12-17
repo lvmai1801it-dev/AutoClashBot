@@ -1,4 +1,4 @@
-"""Plan one approach and verify deployment on fresh frames."""
+"""Lập đường triển khai và xác minh lần thả quân, tướng, phép trên các frame mới."""
 import logging
 from time import perf_counter_ns
 
@@ -12,10 +12,12 @@ FIELD = (0, 105, 860, 542)
 
 
 def spell_targets(battle, name):
+    """Lấy dãy mục tiêu Rage riêng hoặc các điểm phép thông thường trong vùng hợp lệ."""
     return battle.vision.rage_points if name == "rage" else battle.vision.spell_points
 
 
 def deploy(battle, state, frame, cancelled):
+    """Điều phối đọc loot, zoom, lập điểm, chọn ô và thả; không vượt điều kiện của màn hình hiện tại."""
     if state == "IN_BATTLE" and battle.event_reward and battle.deck is not None:
         confirm_event_troop(battle)
         return
@@ -67,6 +69,7 @@ def deploy(battle, state, frame, cancelled):
 
 
 def check_loot(battle, state, frame, cancelled):
+    """Dò loot ổn định từ frame trinh sát; chỉ bỏ qua đối thủ trong giới hạn lượt được giao."""
     if state != "OPPONENT_FOUND":
         raise RuntimeError("Đã vào trận trước khi xác minh OCR loot; không thả quân.")
     now = battle.clock()
@@ -88,6 +91,7 @@ def check_loot(battle, state, frame, cancelled):
 
 
 def zoom_ready(battle, state, cancelled):
+    """Kiểm tra bản đồ ổn định từ frame trinh sát trước khi chạy phân vùng thả."""
     stamp = battle.vision.camera_stamp()
     tick = battle.clock()
     if battle.zoom_probe is None:
@@ -117,6 +121,7 @@ def zoom_ready(battle, state, cancelled):
 
 
 def deploy_card(battle, frame, cancelled):
+    """Xử lý một ô quân, tướng hay phép; chờ nhận diện ô và xác minh thả trước khi đi tiếp."""
     i,role,name=battle.deck[battle.card]
     counted=role in ("troops","spells")
     if counted:
@@ -141,6 +146,7 @@ def deploy_card(battle, frame, cancelled):
         if not xy:
             return skip_card(battle, f"{name}: portrait not verified")
         def selected(s):
+            """Xác minh ô dự kiến đã nổi viền trên màn hình trinh sát hoặc giao chiến."""
             if s not in live or not battle.vision.selected(i):
                 return False
             battle.selected_card = (i,role,name)
@@ -164,6 +170,7 @@ def deploy_card(battle, frame, cancelled):
     health_frame = unchanged_frame = None
     stable_unchanged = False
     def deployed(s):
+        """Xác nhận lần thả qua số lượng hoặc thanh máu tướng trên các frame mới."""
         nonlocal health_frame, unchanged_frame, stable_unchanged
         if s not in live:
             return False
@@ -202,6 +209,7 @@ def deploy_card(battle, frame, cancelled):
         log.info("Verified deployed hero health bar: %s slot=%d at %s",name,i+1,pt)
         return True
     def can_retry(state):
+        """Cho phép thử đúng một điểm khác nếu frame mới chứng minh số quân chưa giảm."""
         key = (i, name, old)
         if (state != "IN_BATTLE" or not stable_unchanged or len(points)<2
                 or battle.retry_card == key or battle.selected_card!=(i,role,name)):
@@ -216,6 +224,7 @@ def deploy_card(battle, frame, cancelled):
 
 
 def skip_card(battle, reason):
+    """Ghi ô chưa xác minh và lưu mẫu nếu bật bằng chứng; không giả định đã thả thành công."""
     battle.selected_card = None
     slot,role,name = battle.deck[battle.card]
     battle.unresolved_cards.add((role,name))
@@ -226,6 +235,7 @@ def skip_card(battle, reason):
 
 
 def scan_army(battle):
+    """Đối chiếu thanh quân ổn định, thử xử lý ô còn quân và không chấm đạt nếu còn sai lệch."""
     began = perf_counter_ns()
     cards = battle.vision.remaining_cards(battle.verified_heroes,battle.verified_hero_slots)
     log.debug("Final Army Scan ms=%.2f: %s",(perf_counter_ns()-began)/1e6,cards)

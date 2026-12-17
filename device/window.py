@@ -13,6 +13,7 @@ RENDER_NAMES = ("RenderWindowWindow", "RenderWindow")
 
 @dataclass(frozen=True)
 class Window:
+    """Định danh cửa sổ chính, render và hình học client dùng chung cho Capture và Input."""
     main: int
     render: int
     render_class: str
@@ -25,7 +26,9 @@ class Window:
     dpi: int = 0
 
 class Windows:
+    """Tra cứu và xác minh HWND bằng Win32, không chụp ảnh hoặc gửi input."""
     def __init__(self):
+        """Khai báo chữ ký Win32 để đọc cây cửa sổ, PID, kích thước và DPI."""
         try:
             self._api = ct.WinDLL("user32", use_last_error=True)
             self._callback = ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -53,6 +56,7 @@ class Windows:
 
     @contextmanager
     def _physical_pixels(self):
+        """Tạm đặt ngữ cảnh DPI của luồng để đo bằng pixel vật lý, rồi trả về ngữ cảnh cũ."""
         set_dpi = self._api.SetThreadDpiAwarenessContext
         previous = set_dpi(-4) or set_dpi(-3)  # Per-monitor v2, rồi v1 trên Windows 10 cũ.
         if not previous:
@@ -63,8 +67,10 @@ class Windows:
             set_dpi(previous)
 
     def _handles(self, parent=None):
+        """Liệt kê cửa sổ cấp cao nếu không có parent, hoặc các cửa sổ con của parent."""
         result = []
         def collect(hwnd, _):
+            """Thu một HWND từ callback của Win32 và tiếp tục duyệt cây cửa sổ."""
             result.append(hwnd)
             return True
         callback = self._callback(collect)
@@ -76,17 +82,20 @@ class Windows:
         return result
 
     def _pid(self, hwnd):
+        """Lấy PID sở hữu HWND từ Win32."""
         pid = w.DWORD()
         self._api.GetWindowThreadProcessId(hwnd, ct.byref(pid))
         return pid.value
 
     def _text(self, hwnd, *, title=False):
+        """Đọc class của HWND hoặc tiêu đề nếu được yêu cầu."""
         buffer = ct.create_unicode_buffer(256)
         get = self._api.GetWindowTextW if title else self._api.GetClassNameW
         get(hwnd, buffer, len(buffer))
         return buffer.value
 
     def _size(self, hwnd, *, outer=False):
+        """Đọc kích thước theo pixel của client hoặc cửa sổ ngoài; báo lỗi nếu HWND không đọc được."""
         rect = w.RECT()
         get = self._api.GetWindowRect if outer else self._api.GetClientRect
         if not get(hwnd, ct.byref(rect)):
@@ -94,18 +103,21 @@ class Windows:
         return rect.right - rect.left, rect.bottom - rect.top
 
     def _origin(self, hwnd):
+        """Chuyển gốc client thành tọa độ màn hình."""
         point = w.POINT()
         if not self._api.ClientToScreen(hwnd, ct.byref(point)):
             raise RuntimeError("Không đọc được vị trí cửa sổ MEmu.")
         return point.x, point.y
 
     def _owns_main(self, hwnd, pid):
+        """Kiểm tra HWND cấp cao có đúng PID và thuộc cửa sổ chính MEmu."""
         return (hwnd and self._pid(hwnd) == pid and
                 self._api.GetAncestor(hwnd, 2) == hwnd and  # GA_ROOT
                 self._api.IsWindowVisible(hwnd) and
                 QT_CLASS.fullmatch(self._text(hwnd)))
 
     def _find_main(self, pid, hint):
+        """Dùng HWND gợi ý nếu hợp lệ; nếu không, tìm duy nhất cửa sổ chính của PID."""
         if pid <= 0:
             raise RuntimeError("MEMUC không cung cấp PID hợp lệ cho máy đang chạy.")
         if self._owns_main(hint, pid):
@@ -117,11 +129,13 @@ class Windows:
 
     def _has_render_surface(self, hwnd, origin):
         # MEmu thật đặt surface subWin/sub vừa khít ngay dưới wrapper Qt.
+        """Kiểm tra cửa sổ con subWin hữu hiệu cho đường render Qt dự phòng."""
         surface = self._api.FindWindowExW(hwnd, None, "subWin", "sub")
         return (surface and self._api.IsWindowVisible(surface) and self._pid(surface)
                 and self._size(surface) == GAME_SIZE and self._origin(surface) == origin)
 
     def _find_render(self, main, pid):
+        """Tìm render bằng tên chuẩn hoặc theo cây Qt; từ chối nếu còn nhập nhằng."""
         children = [
             (hwnd, self._text(hwnd, title=True))
             for hwnd in self._handles(main)
@@ -147,6 +161,7 @@ class Windows:
         return matches[0]
 
     def resolve(self, pid, hint) -> Window:
+        """Tìm và xác minh cửa sổ chính, render từ PID và HWND gợi ý, rồi ghi thông tin hình học."""
         with self._physical_pixels():
             main = self._find_main(pid, hint)
             render, title, parent = self._find_render(main, pid)
@@ -160,10 +175,12 @@ class Windows:
         return window
 
     def validate(self, window: Window, pid: int) -> Window:
+        """Xác minh lại đúng cặp HWND đã ghim và trả hình học mới mà không duyệt toàn cây."""
         with self._physical_pixels():
             return self._validate(window, pid)
 
     def _validate(self, window, pid):
+        """Kiểm PID, cây cha con, class, DPI và kích thước client 860×732 của render."""
         main, render, parent = window.main, window.render, window.render_parent
         if (pid <= 0 or not self._owns_main(main, pid) or self._api.IsIconic(main)
                 or self._pid(render) != pid or not self._api.IsChild(main, render)

@@ -23,6 +23,7 @@ HOME_ACTIONS = {
 
 @dataclass
 class Pending:
+    """Thao tác đã gửi kèm frame, thời hạn và điều kiện kiểm chứng trên frame sau."""
     name: str
     frame_id: int
     sent_at: float
@@ -32,7 +33,9 @@ class Pending:
     can_retry: Callable[[str], bool] | None = None
 
 class Attack:
+    """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
     def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None):
+        """Khởi tạo trạng thái phiên, giới hạn tìm trận và các lựa chọn nhận thưởng, loot, zoom."""
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
         self.zoom_out = zoom_out
         self.started = self.completed = self.partial = self.consecutive_skips = 0
@@ -55,6 +58,7 @@ class Attack:
 
     def fresh(self):
         # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
+        """Bỏ dữ liệu nhận diện tạm khi tiếp tục phiên, không xóa trận hay lệnh đang chờ kiểm chứng."""
         self.points = self.deck_probe = self.selected_card = None
         self.count_unread_since = None
         self.rechecked_zone = False
@@ -62,11 +66,13 @@ class Attack:
 
     def _send(self, frame, cancelled, xy, name, verified, timeout, *, can_retry=None):
         # Ghi dấu trước I/O: timeout hoặc hủy có thể xảy ra sau khi DOWN đã đến.
+        """Ghi thao tác đang chờ trước khi gửi; dùng frame và điều kiện đã truyền để xác minh sau."""
         self.pending = Pending(name, frame.id, self.clock(), perf_counter_ns(), timeout, verified, can_retry)
         self.controller.click(*xy, cancelled=cancelled)
         log.info("%s | frame %d", name, frame.id)
 
     def step(self, frame, cancelled=lambda:False):
+        """Xử lý theo màn hình của frame mới; trả True khi đã đến lúc dừng phiên đánh."""
         if frame.id <= self.last_id:
             return False
         self.last_id = frame.id
@@ -167,6 +173,7 @@ class Attack:
         return False
 
     def _next(self, frame, cancelled, reason):
+        """Tính lượt tìm tiếp trước khi bấm và chờ ảnh trinh sát đổi; không vượt giới hạn tìm trận."""
         if self.consecutive_skips >= 2 or (self.limit is not None and self.started >= self.limit):
             raise RuntimeError("Đã đạt giới hạn bỏ qua/tìm đối thủ; không mở thêm trận.")
         old=self.vision.scout_stamp()
@@ -180,6 +187,7 @@ class Attack:
 
 
     def _reset_battle(self):
+        """Xóa trạng thái triển khai của một trận mà không đặt lại số lượt của phiên."""
         self.degraded = self.army_scanned = self.zoomed = self.rechecked_zone = False
         self.card = self.drops = self.verified_troops = self.rescans = 0
         self.points = self.deck = self.deck_probe = self.selected_card = None
@@ -194,6 +202,7 @@ class Attack:
         self.unresolved_cards.clear()
 
     def _wait_for_action(self, state, frame, tick):
+        """Kiểm chứng lệnh trên frame mới; chặn thao tác mới khi còn đợi hoặc đã quá hạn."""
         if self.pending and self.pending.name == "Mở Battle thường" and (
             state == CHEST_WAIT_SKIP or state in HOME_ACTIONS
         ):
@@ -235,6 +244,7 @@ class Attack:
         return False
 
     def _wait_for_battle_screen(self, state, frame, tick):
+        """Đợi màn hình trận thật sau chuyển cảnh và đánh dấu trận dở nếu chỉ thấy làng."""
         if self.engaged_at is not None:
             if state in ("UNKNOWN", "LOADING", "SEARCHING"):
                 if self.pending:

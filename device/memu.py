@@ -14,6 +14,7 @@ log = logging.getLogger("coc.DEVICE")
 
 @dataclass(frozen=True)
 class Instance:
+    """Thông tin định danh và trạng thái của một máy ảo từ MEMUC listvms."""
     index: int
     name: str
     main_hwnd: int
@@ -21,6 +22,7 @@ class Instance:
     pid: int
 
 def _install_roots():
+    """Duyệt các thư mục cài đặt MEmu từ Registry và biến môi trường Windows."""
     if os.name == "nt":
         import winreg
 
@@ -41,6 +43,7 @@ def _install_roots():
             yield root if key == "MEmu_Path" else root / "Microvirt"
 
 def find_memuc(configured: str | None = None) -> Path:
+    """Xác minh đường dẫn hay tìm memuc.exe từ PATH và thư mục cài đặt."""
     if configured is not None:
         path = Path(configured).expanduser()
         if not path.is_absolute() or path.name.lower() != "memuc.exe" or not path.is_file():
@@ -58,6 +61,7 @@ def find_memuc(configured: str | None = None) -> Path:
     raise RuntimeError("Không tìm thấy memuc.exe. Kiểm tra cài đặt MEmu hoặc đặt AUTOCLASH_MEMUC.")
 
 def parse_instances(output: str) -> list[Instance]:
+    """Đọc CSV từ listvms thành danh sách instance; từ chối dòng lỗi và index trùng."""
     instances = {}
     try:
         for row in csv.reader(output.splitlines(), strict=True):
@@ -76,10 +80,12 @@ def parse_instances(output: str) -> list[Instance]:
     return list(instances.values())
 
 class DiscoveryTimeout(RuntimeError):
+    """MEMUC listvms không trả lời đúng hạn; khác lỗi dữ liệu hoặc instance đã tắt."""
     pass
 
 
 def list_instances(memuc: Path) -> list[Instance]:
+    """Gọi listvms có thời hạn và đọc các máy ảo; không khởi động hay thay đổi máy ảo."""
     try:
         # MEMUC can leave a child holding redirected pipe handles on Windows.
         with TemporaryFile() as out:
@@ -109,6 +115,7 @@ def list_instances(memuc: Path) -> list[Instance]:
     return instances
 
 def select_instance(instances: list[Instance], index: int | None) -> Instance:
+    """Chọn index chỉ định hoặc máy ảo duy nhất đang chạy; không chọn đoán khi có nhiều máy."""
     if index is not None:
         selected = next((vm for vm in instances if vm.index == index), None)
         if selected is None:
@@ -125,7 +132,9 @@ def select_instance(instances: list[Instance], index: int | None) -> Instance:
     return running[0]
 
 class Device:
+    """Ghim một instance MEmu và tái xác minh cửa sổ game khi cần chụp hay gửi lệnh."""
     def __init__(self, memuc_path=None, index=None, windows=None):
+        """Lưu cấu hình và nguồn xác minh cửa sổ; chưa tìm hay khởi động MEmu."""
         self.memuc_path = memuc_path
         self.index = index
         self.windows = windows
@@ -133,9 +142,11 @@ class Device:
 
     def close(self) -> None:
         # HWND là tham chiếu mượn, không đóng cửa sổ hay tiến trình MEmu.
+        """Bỏ các tham chiếu cache trong Core, không tắt MEmu hay tiến trình game."""
         self.memuc = self.instance = self.window = None
 
     def check(self):
+        """Kiểm tra lại HWND đang giữ, tìm lại đúng instance nếu mất render và trả cửa sổ hợp lệ."""
         if self.window is not None:
             try:
                 self.window = self.windows.validate(self.window, self.instance.pid)

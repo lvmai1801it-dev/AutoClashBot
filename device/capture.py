@@ -16,6 +16,7 @@ BAD_OBJECT = ct.c_void_p(-1).value
 
 @dataclass(frozen=True)
 class Frame:
+    """Ảnh BGRX bất biến, kèm HWND nguồn, thứ tự và thời điểm chụp trong cùng Capture."""
     id: int
     started_ns: int
     finished_ns: int
@@ -27,13 +28,16 @@ class Frame:
 
     @property
     def duration_ns(self) -> int:
+        """Trả thời gian chụp tính bằng nano giây từ đồng hồ hiệu năng."""
         return self.finished_ns - self.started_ns
 
 class EmptyFrameError(RuntimeError):
     """BitBlt thành công nhưng các pixel có cùng màu BGR."""
 
 class Capture:
+    """Quản lý bộ đệm GDI tái sử dụng để chụp Render HWND do Device xác minh."""
     def __init__(self):
+        """Khai báo các lời gọi Win32/GDI và tạo đối tượng chưa giữ bộ đệm ảnh."""
         self._user = ct.WinDLL("user32", use_last_error=True)
         self._gdi = ct.WinDLL("gdi32", use_last_error=True)
         handle = w.HANDLE
@@ -58,9 +62,11 @@ class Capture:
 
     @property
     def hwnd(self) -> int | None:
+        """Trả HWND đang gắn với bộ đệm hiện có, hoặc None khi chưa chuẩn bị."""
         return self._hwnd
 
     def prepare(self, hwnd: int) -> None:
+        """Giữ bộ đệm nếu HWND không đổi; nếu đổi thì cấp lại bộ đệm BGRX 860×732."""
         if hwnd and hwnd == self._hwnd:
             return
         self.close()
@@ -87,6 +93,7 @@ class Capture:
             raise
 
     def close(self) -> None:
+        """Nhả bitmap và memory DC đang giữ; gọi lại được và không đóng cửa sổ MEmu."""
         dc, bitmap, old = self._dc, self._bitmap, self._old
         self._hwnd = self._dc = self._bitmap = self._old = None
         self._bits = ct.c_void_p()
@@ -101,6 +108,7 @@ class Capture:
             log.error("Không giải phóng được bitmap GDI.")
 
     def grab(self, hwnd: int) -> Frame:
+        """Chụp ảnh riêng của khung hiện tại; từ chối ảnh trống, đồng màu hoặc lỗi GDI."""
         started = perf_counter_ns()
         try:
             self.prepare(hwnd)

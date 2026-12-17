@@ -40,6 +40,7 @@ class Glyph:
 
     def __init__(self, label: str, width: int, height: int,
                  points: list[tuple[int, int, int]]) -> None:
+        """Lưu nhãn, kích thước và mảng tọa độ, độ sáng thưa của một mẫu ký tự."""
         self.label = label
         self.width = width
         self.height = height
@@ -49,6 +50,7 @@ class Glyph:
         self.luma = arr[:, 2]
 
     def __len__(self) -> int:
+        """Trả số điểm độ sáng trong mẫu ký tự."""
         return int(self.dx.size)
 
 
@@ -56,10 +58,12 @@ class OcrProfile:
     """Tập glyph của một model (coc-ms, coc-build, ...)."""
 
     def __init__(self, name: str, glyphs: list[Glyph]) -> None:
+        """Gắn tên profile với các mẫu ký tự đã nạp."""
         self.name = name
         self.glyphs = glyphs
 
     def __len__(self) -> int:
+        """Trả số mẫu ký tự của profile."""
         return len(self.glyphs)
 
 
@@ -75,6 +79,7 @@ class AutoItOcr:
     _LINE = re.compile(r"^([0-9A-Fa-f]+)\|(\d+)\|(\d+)\|(.+)$")
 
     def __init__(self, samples_dir: str | Path) -> None:
+        """Kiểm tra thư mục OCR TXT và tạo cache trống theo profile."""
         self.samples_dir = Path(samples_dir)
         if not self.samples_dir.is_dir():
             raise FileNotFoundError(f"Không thấy thư mục OcrSamples: {samples_dir}")
@@ -94,6 +99,7 @@ class AutoItOcr:
 
     def _load(self, model: str) -> OcrProfile | None:
         # AutoIt kiểm tra tên bằng ^[a-z0-9-]+$
+        """Phân tích một file profile TXT; bỏ mẫu lỗi và trả None khi không còn mẫu hợp lệ."""
         if not re.fullmatch(r"[a-z0-9-]+", model):
             return None
 
@@ -413,4 +419,5 @@ def normalize_yellow_loot(crop, min_pixels: int = 12, max_width: int = 0):
 
 
 def default_samples_dir() -> Path:
+    """Trả thư mục assets/OcrSamples của dự án, không dò hay ghi dữ liệu người dùng."""
     return Path(__file__).resolve().parents[1] / "assets" / "OcrSamples"

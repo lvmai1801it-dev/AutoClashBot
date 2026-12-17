@@ -1,8 +1,10 @@
+"""Đọc và xác minh thiết lập Core và MEmu mà không thay đổi cấu hình giả lập."""
 import os
 from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Config:
+    """Thiết lập bất biến cho nhịp Core, log và đường dẫn, index MEMUC."""
     loop_interval_ms: int = 500
     log_level: str = "INFO"
     log_to_file: bool = True
@@ -11,6 +13,7 @@ class Config:
 
     @classmethod
     def from_env(cls):
+        """Đọc cấu hình MEmu từ biến môi trường; kiểm tra index phải là số nguyên không âm."""
         raw_index = os.environ.get("AUTOCLASH_MEMU_INDEX", "").strip()
         if raw_index and not (raw_index.isascii() and raw_index.isdecimal()):
             raise ValueError("AUTOCLASH_MEMU_INDEX phải là số nguyên không âm.")
@@ -18,6 +21,7 @@ class Config:
                    memu_index=int(raw_index) if raw_index else None)
 
     def __post_init__(self):
+        """Từ chối thiết lập nhịp, mức log và kiểu giá trị không hợp lệ."""
         if type(self.loop_interval_ms) is not int or self.loop_interval_ms <= 0:
             raise ValueError("Chu kỳ phải là số nguyên dương (ms).")
         if self.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR"):

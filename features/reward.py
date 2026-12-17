@@ -1,4 +1,4 @@
-"""Handle reward selection and confirm the event troop before resuming deployment."""
+"""Xử lý popup thưởng và xác nhận lính sự kiện trước khi tiếp tục triển khai."""
 import logging
 
 log = logging.getLogger("coc.ATTACK")
@@ -6,7 +6,7 @@ ARMY_BAR = (0, 619, 860, 727)
 
 
 def handle_reward(battle, state, frame, tick, cancelled):
-    """Return True when this frame belongs to a reward or its transition."""
+    """Trả True nếu frame thuộc popup thưởng hoặc chuyển cảnh; chỉ bấm lựa chọn đã xác minh."""
     if state == "POPUP":
         battle.selected_card = None
         if battle.active and battle.deck is not None and battle.vision.popup == "reward":
@@ -81,6 +81,7 @@ def handle_reward(battle, state, frame, tick, cancelled):
 
 
 def confirm_event_troop(battle):
+    """Ghim quân sự kiện xuất hiện ổn định để kiểm chứng về 0; đánh dấu dở nếu hết thời hạn."""
     name, deadline, previous = battle.event_reward
     slots = battle.vision.event_slots(name)
     if len(slots) == 1 and slots == previous:

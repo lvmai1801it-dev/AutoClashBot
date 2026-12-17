@@ -1,3 +1,4 @@
+"""Cấu hình log console và file xoay vòng cho các logger của Core."""
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path

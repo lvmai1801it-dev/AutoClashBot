@@ -1,3 +1,4 @@
+"""Điều phối phím điều khiển và lịch chạy từng bước của Core."""
 import logging
 from collections.abc import Callable
 
@@ -7,7 +8,7 @@ from system.clock import now, sleep
 log = logging.getLogger("coc.CORE")
 
 def run_once(lifecycle: Lifecycle, step: Callable[[], None], clock=now, *, cancel_pending=None) -> bool:
-    """Thực hiện tối đa một vòng. Chỉ đếm vòng hoàn thành."""
+    """Thực hiện một bước khi Core đang chạy; chỉ đếm bước hoàn thành và ghi thời gian xử lý."""
     session = lifecycle.session
     if lifecycle.status is not Status.RUNNING or session is None:
         return False
@@ -38,18 +39,20 @@ def run_loop(
     max_ticks: int | None = None,
     cooperative: bool = False,
 ) -> None:
-    """Bước cooperative nhận callback hủy; capture thường vẫn không polling trong bước."""
+    """Poll phím và chạy bước theo nhịp; chế độ hợp tác chuyển yêu cầu hủy vào bước đang chạy."""
     controls = {"s": lifecycle.start, "p": lifecycle.pause,
                 "r": lifecycle.resume, "t": lifecycle.stop}
     pending = ""
 
     def cancelled() -> bool:
+        """Ghi nhớ phím Pause, Stop hoặc Quit để áp dụng sau khi bước hiện tại dọn xong."""
         nonlocal pending
         if not pending and (key := read_key().lower()) in ("p", "t", "q"):
             pending = key
         return bool(pending)
 
     def cooperative_step():
+        """Chạy bước hiện tại với hàm kiểm tra yêu cầu hủy."""
         step(cancelled)
 
     interval = interval_ms / 1000

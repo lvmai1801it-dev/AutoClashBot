@@ -1,4 +1,4 @@
-"""Primitive Win32 cho Render HWND đã được Device xác minh, không gửi lại."""
+"""Gửi thao tác đến MEmu đã xác minh; đường chạy hiện tại dùng MEMUC guest input."""
 from contextlib import nullcontext
 import ctypes as ct
 from ctypes import wintypes as w
@@ -16,13 +16,16 @@ MAX_HOLD_MS = 10_000
 MESSAGE_TIMEOUT_MS = 70
 
 def _point(x, y):
+    """Kiểm tra tọa độ nguyên nằm trong vùng client game 860×732."""
     width, height = GAME_SIZE
     if type(x) is not int or type(y) is not int or not (0 <= x < width and 0 <= y < height):
         raise ValueError("Tọa độ phải là số nguyên trong vùng 860x732.")
     return x, y
 
 class InputController:
+    """Đường nhập Win32 cũ qua thông điệp cửa sổ, không dùng cho lệnh chạy hiện tại."""
     def __init__(self, device, is_running, *, clock=perf_counter, wait=sleep):
+        """Gắn Device và hàm kiểm tra chạy; khai báo SendMessageTimeoutW cho đường Win32."""
         self._device, self._is_running = device, is_running
         self._clock, self._wait = clock, wait
         self._send = ct.WinDLL("user32", use_last_error=True).SendMessageTimeoutW
@@ -31,6 +34,7 @@ class InputController:
                                w.UINT, w.UINT, ct.POINTER(ct.c_size_t))
 
     def _dispatch(self, hwnd, message, position):
+        """Gửi một thông điệp với tọa độ client; báo lỗi nếu việc nhận thông điệp chưa rõ."""
         x, y = position  # Input HWND == Render HWND; LPARAM chứa tọa độ client.
         result = ct.c_size_t()
         ct.set_last_error(0)
@@ -45,10 +49,12 @@ class InputController:
         raise RuntimeError(f"Không rõ kết quả gửi Windows message 0x{message:04X}.")
 
     def _guard(self, cancelled):
+        """Ngắt thao tác khi Core không còn chạy hoặc có yêu cầu hủy."""
         if not self._is_running() or (cancelled is not None and (cancelled() or not self._is_running())):
             raise InterruptedError("Input bị hủy hoặc Core không RUNNING.")
 
     def _wait_until(self, until, cancelled):
+        """Chờ đến mốc đồng hồ trong các khoảng ngắn để vẫn nhận yêu cầu hủy."""
         while True:
             self._guard(cancelled)
             remaining = until - self._clock()
@@ -57,6 +63,7 @@ class InputController:
             self._wait(min(remaining, .02))
 
     def _same_target(self, instance, window, *, cleanup=False):
+        """Xác minh lại chính HWND ban đầu; không tìm đích mới giữa nhấn và nhả."""
         current = self._device.instance
         active_window = self._device.window
         if (current is not instance and not (cleanup and current is None)
@@ -67,6 +74,7 @@ class InputController:
         self._device.windows.validate(window, instance.pid)
 
     def _gesture(self, start, end, duration_ms, cancelled):
+        """Gửi chuỗi nhấn, di chuyển, nhả; khi lỗi chỉ cố nhả trên đích đã xác minh cũ."""
         if type(duration_ms) is not int or not 1 <= duration_ms <= MAX_HOLD_MS:
             raise ValueError(f"Thời lượng phải là số nguyên 1–{MAX_HOLD_MS} ms.")
         self._guard(cancelled)
@@ -106,26 +114,31 @@ class InputController:
         return True
 
     def click(self, x, y, *, cancelled=None):
+        """Bấm ngắn tại một tọa độ client bằng đường Win32 cũ."""
         return self.long_press(x, y, CLICK_MS, cancelled=cancelled)
 
     def long_press(self, x, y, duration_ms, *, cancelled=None):
+        """Giữ tại một tọa độ client trong thời lượng đã kiểm tra."""
         point = _point(x, y)
         return self._gesture(point, point, duration_ms, cancelled)
 
     def swipe(self, x1, y1, x2, y2, duration_ms, *, cancelled=None):
+        """Kéo từ điểm đầu đến điểm cuối bằng đường Win32 cũ, có thể hủy."""
         return self._gesture(_point(x1, y1), _point(x2, y2), duration_ms, cancelled)
 
 
 class _GuiThreadInfo(ct.Structure):
+    """Cấu trúc Win32 dùng đọc trạng thái giữ chuột của luồng dựng hình."""
     _fields_ = [("cbSize", w.DWORD), ("flags", w.DWORD)] + [
         (name, w.HWND) for name in ("active", "focus", "capture", "menu", "move", "caret")
     ] + [("caret_rect", w.RECT)]
 
 
 class GuestInput:
-    """Tap through MEmu guest input without sending Windows mouse messages."""
+    """Gửi lệnh chạm trong Android qua MEMUC, không gửi thông điệp chuột Windows."""
 
     def __init__(self, device, is_running):
+        """Gắn Device, tạo bộ nhớ liên kết thiết bị cảm ứng và khai báo API kiểm tra chuột."""
         self._device, self._is_running = device, is_running
         self._touch_binding = self._touch = None
         user32 = ct.WinDLL("user32", use_last_error=True)
@@ -137,6 +150,7 @@ class GuestInput:
         self._info.restype = w.BOOL
 
     def _check_capture(self, hwnd):
+        """Từ chối thao tác nếu Render HWND đang giữ chuột hoặc không thể xác minh."""
         tid = self._thread(hwnd, None)
         info = _GuiThreadInfo(cbSize=ct.sizeof(_GuiThreadInfo))
         if not tid or not self._info(tid, ct.byref(info)):
@@ -145,11 +159,13 @@ class GuestInput:
             raise RuntimeError("Mouse capture observed; no input retry.")
 
     def click(self, x, y, *, cancelled=None):
+        """Gửi một lần chạm guest tại tọa độ đã kiểm tra; không gửi lại khi không rõ kết quả."""
         x, y = _point(x, y)
         self._guest(f"input tap {x} {y}", cancelled)
         return True
 
     def zoom_out(self, *, cancelled=None):
+        """Thu nhỏ bản đồ bằng chụm hai điểm; dò lại thiết bị nếu instance hoặc HWND thay đổi."""
         current = self._device.check()
         instance = self._device.instance
         if (self._touch_binding is None or self._touch_binding[0] is not instance
@@ -163,9 +179,11 @@ class GuestInput:
             raise
 
     def _guest(self, command, cancelled, *, output=False):
+        """Chạy lệnh MEMUC cho đúng instance đã ghim; kiểm tra hủy, chuột và giới hạn thời gian."""
         device = self._device
 
         def guard():
+            """Ngắt lệnh khi Core dừng hoặc người dùng hủy, dù guest có thể đã nhận lệnh."""
             if not self._is_running() or (cancelled and (cancelled() or not self._is_running())):
                 raise InterruptedError("Guest input cancelled; delivery may already have happened.")
 
@@ -209,6 +227,7 @@ class GuestInput:
 
 
 def _touchscreen(listing):
+    """Chọn đúng một thiết bị đa chạm từ getevent; trả đường dẫn và giới hạn hai trục."""
     matches = []
     for path, block in re.findall(
         r"^add device \d+: (/dev/input/event\d+)\r?\n(.*?)(?=^add device |\Z)",
@@ -227,10 +246,12 @@ def _touchscreen(listing):
 
 def _pinch(path, max_x, max_y, *, inward=True):
     # RektBot's symmetric two-contact evdev pinch; one guest command, no desktop input.
+    """Tạo chuỗi sự kiện chụm hai điểm trong guest và nhả cả hai điểm khi thoát lệnh."""
     width,height = GAME_SIZE
     cx,cy = width//2,height//2
     start,end = (310,17) if inward else (45,305)
     def ev(*values):
+        """Tạo một lệnh sendevent cho thiết bị cảm ứng đã xác định."""
         return "sendevent " + path + " " + " ".join(map(str,values))
     release = [ev(3,47,0),ev(3,57,-1),ev(3,47,1),ev(3,57,-1),ev(1,325,0),ev(0,0,0)]
     # Release both contacts even if a sendevent fails or the shell exits early.

@@ -1,28 +1,10 @@
-"""Vùng đọc OCR của MyBot (AutoIt), port nguyên sang Python.
+"""Vùng OCR có tên và các hàm đọc HUD từ ảnh BGR, không chụp ảnh hoặc gửi input.
 
-Nguồn: MyBot.run -> COCBot/functions/Read Text/getOcr.au3
-       MyBot.run -> COCBot/functions/Village/VillageReport.au3
-       MyBot.run -> COCBot/functions/Search/GetResources.au3
-       MyBot.run -> COCBot/functions/Attack/GoldElixirChangeEBO.au3
-
-Mỗi mục ghi rõ:
-  region  = (x1, y1, x2, y2) tính cho màn 860x732
-  model   = profile glyph trong runtime/OcrSamples
-  clean   = hàm lọc chuỗi như AutoIt ("\\D" = bỏ mọi ký tự không phải số)
-  source  = dòng code AutoIt gốc
-  status  = DUNG (đang dùng) | CHUA-DUNG (đã có toạ độ, chưa phát triển tới)
-
-Quy ước toạ độ:
-  AutoIt truyền (x_start, y_start, width, height) cho getOcrAndCapture.
-  Ở đây chuyển hết sang (x1, y1, x2, y2) để dùng thẳng với numpy slicing
-  screen[y1:y2, x1:x2] — không cần truyền width/height riêng.
-
-Offsets của AutoIt đã được cộng sẵn:
-  $g_iBottomOffsetY = $g_iDEFAULT_HEIGHT - 720 = 780 - 720 = 60
-  $g_iMidOffsetY    = ($g_iDEFAULT_HEIGHT - 720) / 2 = 30
-  Nhưng bot chạy màn 860x732 -> offset thực tế dùng là 12 và 6? KHÔNG:
-  MyBot vẫn dùng $g_iDEFAULT_HEIGHT = 780 cho offset dù cua so game la 732,
-  nên $g_iBottomOffsetY = 60 va $g_iMidOffsetY = 30 — giữ đúng như bản gốc.
+Các tọa độ dùng dạng (x1, y1, x2, y2) để cắt ảnh 860×732, chuyển từ dạng
+(x, y, rộng, cao) của AutoIt. Tham chiếu ghi trong REGIONS tới getOcr.au3,
+VillageReport.au3, GetResources.au3 và GoldElixirChangeEBO.au3 của MyBot.
+Một số vùng và độ lệch cũ được giữ từ REKTBOT, không phải mọi vùng đều đang
+dùng hoặc đã xác minh lại trên MEmu; xem trạng thái DUNG/CHUA-DUNG từng vùng.
 """
 
 from __future__ import annotations
@@ -32,7 +14,7 @@ OCR_DEFAULT_HEIGHT = 780
 OCR_BOTTOM_OFFSET_Y = OCR_DEFAULT_HEIGHT - 720
 OCR_MID_OFFSET_Y = (OCR_DEFAULT_HEIGHT - 720) // 2
 def _ocr_box(x, y, w, h):
-    """AutoIt (x, y, width, height) -> (x1, y1, x2, y2)."""
+    """Đổi tọa độ (x, y, rộng, cao) của AutoIt thành hai góc cho lát cắt NumPy."""
     return (x, y, x + w, y + h)
 OCR_HOME_GOLD = _ocr_box(690, 22, 125, 16)
 OCR_HOME_ELIXIR = _ocr_box(690, 59, 125, 16)
@@ -318,12 +300,10 @@ REGIONS = {
 
 
 def read_region(ocr, screen, name: str):
-    """Đọc một vùng theo tên trong REGIONS.
+    """Đọc một vùng có tên từ ảnh BGR bằng profile và bộ lọc trong REGIONS.
 
-    ocr    : đối tượng AutoItOcr đã nạp
-    screen : numpy BGR của cả khung hình
-    name   : khoá trong REGIONS
-    Trả về chuỗi đã lọc, hoặc None nếu không có vùng / ảnh.
+    Trả None nếu không có cấu hình, ảnh hoặc vùng nằm ngoài ảnh. Trả chuỗi sau
+    khi OCR và lọc, có thể rỗng nếu không nhận dạng được ký tự.
     """
     spec = REGIONS.get(name)
     if spec is None or screen is None:
@@ -383,10 +363,10 @@ import re as _re2
 
 
 def normalize_builder_count(raw: str) -> str:
-    """_NormalizeBuilderCount của AutoIt.
+    """Chuyển bộ đếm dạng 3/5 hoặc 3#5 sang dạng 3#5 và bỏ khoảng trắng.
 
-    Chuẩn hoá "3/5" -> "3#5", bỏ khoảng trắng. Chỉ chấp nhận dạng "<số>#<số>"
-    với free > 0 hoặc free <= total. Trả "" nếu không hợp lệ.
+    Mỗi vế phải có một chữ số; chấp nhận 0 thợ rảnh nếu tổng lớn hơn 0.
+    Trả chuỗi rỗng khi không hợp lệ hoặc số thợ rảnh lớn hơn tổng.
     """
     if not raw:
         return ""
@@ -457,17 +437,10 @@ def read_builders(ocr, screen, builder_base=False):
 
 
 def read_lab_builder(ocr, screen, raw_count=False):
-    """Đọc bộ đếm lab — port getLabBuilderCount (getBuilderCount.au3:89).
+    """Đọc bộ đếm phòng thí nghiệm từ ảnh HUD bằng các độ lệch dọc đã định.
 
-    Vùng $aLabBuilderDigits (800, 540+60), crop cao 18, offsets [0,-1,1].
-
-    AutoIt trả chuỗi "f#t" và có xử lý đặc biệt:
-      - 1/2 đọc nhập nhằng trong Research: nếu total=1 trả nguyên;
-        nếu free=0 -> "0#1", free=2 -> "1#1", còn lại đọc slot thật.
-      Chỉ nhận dạng ^[0-2]#[12]$ vì lab chỉ có tối đa 2 slot.
-
-    raw_count=True: trả chuỗi gốc "f#t" thay vì giá trị đã diễn giải.
-    Trả về (free, total) hoặc None.
+    Trả (rảnh, tổng), hoặc None khi không đọc được. raw_count=True giữ số
+    OCR; nếu không, quy 0/2 về 0/1 và 2/2 về 1/1 theo cách đọc của MyBot.
     """
     if ocr is None or screen is None:
         return None
@@ -492,11 +465,9 @@ def read_lab_builder(ocr, screen, raw_count=False):
 
 
 def read_troop_quantity(ocr, screen, x, y, spell=False):
-    """Đọc số lượng lính/khí — getBarracksNewTroopQuantity (getOcr.au3:711).
+    """Đọc số lượng quân hoặc phép tại góc trên trái (x, y) của vùng số.
 
-    x, y: góc trên-trái vùng số lượng (thường từ Slot()).
-    spell=True dùng crop 22x10 (getBarracksNewSpellQuantity), ngược lại 31x12.
-    Trả về int hoặc None.
+    Dùng vùng 22×10 cho phép, 31×12 cho quân theo mẫu AutoIt; trả int hoặc None.
     """
     if ocr is None or screen is None:
         return None
@@ -552,13 +523,10 @@ def read_capacity(ocr, screen, box, kind="camps"):
 # Attack bar — số lượng và level lính/khí
 # --------------------------------------------------------------------------
 def find_attackbar_tiles(screen, min_bright=190):
-    """Tìm các tile trên attack bar bằng cách quét cột sáng.
+    """Tìm các ô ứng viên trên 110 hàng pixel cuối bằng cột sáng.
 
-    Python đã có vision.get_attack_bar dùng template; hàm này dùng khi cần
-    toạ độ thô để đọc số lượng/level. Trả về [(x0, x1), ...] theo thứ tự trái->phải.
-
-    Ngưỡng 190: đo trên ảnh thật, ngưỡng thấp hơn (150) làm dính 2 tile liền
-    nhau vì nền tile sáng vừa; 190 tách đúng 4 tile với khoảng trống >=15px.
+    Trả [(trái, phải), ...] theo thứ tự từ trái sang phải; vị trí còn là
+    ước lượng, không xác minh danh tính quân. Ngưỡng sáng mặc định 190.
     """
     import numpy as np
     if screen is None:
@@ -635,9 +603,10 @@ def read_attackbar_level(ocr, screen, tile):
 
 
 def read_attackbar(ocr, screen):
-    """Đọc toàn bộ attack bar: [(count, level), ...] cho từng tile.
+    """Đọc số lượng và cấp độ theo các ô phát hiện bằng cột sáng.
 
-    Bỏ qua tile không đọc được count. Trả về list rỗng nếu không tìm thấy tile.
+    Trả danh sách từ điển có khóa x, count, level; bỏ qua ô không đọc được count.
+    Giá trị level có thể là None. Không dùng kết quả để xác minh danh tính quân.
     """
     out = []
     for tile in find_attackbar_tiles(screen):
