@@ -1,4 +1,5 @@
 """Primitive Win32 cho Render HWND đã được Device xác minh, không gửi lại."""
+from contextlib import nullcontext
 import ctypes as ct
 from ctypes import wintypes as w
 import re
@@ -181,7 +182,7 @@ class GuestInput:
         self._check_capture(current.render)
         guard()
         deadline = perf_counter() + 4
-        with TemporaryFile() as result, subprocess.Popen(
+        with (TemporaryFile() if output else nullcontext()) as result, subprocess.Popen(
             [str(device.memuc), "execcmd", "-i", str(instance.index), command],
             cwd=device.memuc.parent, creationflags=subprocess.CREATE_NO_WINDOW,
             stdin=subprocess.DEVNULL, stdout=result if output else subprocess.DEVNULL,

@@ -38,7 +38,7 @@ class Attack:
         self.started = self.completed = self.partial = self.consecutive_skips = 0
         self.reward_currency = reward_currency
         self.loot_min = loot_min or {}
-        self.reward_wait = self.reward_troop = self.reward_probe = self.reward_bar = None
+        self.reward_wait = self.reward_troop = self.reward_probe = None
         self.reward_unverified = False
         self.popup_absent = self.menu_attempts = 0
         self.active = self.results = False

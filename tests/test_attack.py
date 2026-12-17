@@ -187,7 +187,6 @@ class AttackTests(unittest.TestCase):
         self.a.reward_currency=True
         self.a.drops=5
         self.v.popup="reward";self.v.reward_target.return_value=((200,469),None)
-        self.v.reward_progress.return_value=120
         self.on("POPUP");self.on("POPUP",advance=1.7);self.on("POPUP");self.on("POPUP",advance=10);self.on("IN_BATTLE");self.on("POPUP")
         self.assertEqual(self.input.click.call_count,4)
         self.assertEqual(self.a.drops,5)
@@ -216,7 +215,6 @@ class AttackTests(unittest.TestCase):
         self.a.points=[(160,220)]
         self.v.popup="reward"
         self.v.reward_target.return_value=((662,348),"event_cookie")
-        self.v.reward_progress.return_value=120
         self.v.event_slots.side_effect=[(),(5,),(5,)]
         self.v.remaining_cards.return_value=[(5,"troops","event_cookie",2)]
         self.v.troop_count.return_value=2
@@ -271,7 +269,6 @@ class AttackTests(unittest.TestCase):
         self.a.deck=[(0,"troops","dragon")]
         self.a.card=self.a.verified_troops=1
         self.v.popup="reward"
-        self.v.reward_progress.return_value=None
         self.v.reward_target.return_value=None
         self.input.click.reset_mock()
         self.on("POPUP")
@@ -784,7 +781,8 @@ class SpellGeometryTests(unittest.TestCase):
         cls = np.zeros((732,860), np.uint8)
         cls[200:460,280:590] = 1
         cls[295:325,328:360] = 2
-        pts = Screen.inner_points(cls, [(200,250),(220,320),(200,400)], 435,330)
+        from vision.deployment import inner_points
+        pts = inner_points(cls, [(200,250),(220,320),(200,400)], 435,330)
         self.assertGreaterEqual(len(pts),2)
         for x,y in pts:
             self.assertTrue(np.all(cls[y-14:y+15,x-14:x+15] == 1))

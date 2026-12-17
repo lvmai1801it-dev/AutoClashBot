@@ -4,7 +4,7 @@ import logging
 from tempfile import gettempdir
 from time import perf_counter
 from uuid import uuid4
-from vision.deployment import inner_points, plan_deployment
+from vision.deployment import plan_deployment
 import cv2
 import numpy as np
 
@@ -345,16 +345,6 @@ class Screen:
         return any(self._portrait(i,art)>=(.84 if stem.endswith("__imgxml") else .72)
                    for stem,art in self._unit_art(role,name))
 
-    def reward_progress(self):
-        if self.popup_anchor is None:
-            return None
-        x,y=self.popup_anchor
-        bar=self.bgr[y+20:y+35,max(0,x-215):min(860,x+215)]
-        b,g,r=cv2.split(bar)
-        bright=(r>190)&(g>135)&(g<240)&(b<110)
-        width=np.count_nonzero(bright.sum(axis=0)>=3)
-        return width if width>=5 else None
-
     def reward_target(self):
         # Chỉ bấm vùng thân thẻ đã đối chiếu từ UI compact, không bấm nhãn ở chân thẻ.
         slots = [(left,right) for left,right in ((95,291),(325,540),(550,775))
@@ -491,8 +481,6 @@ class Screen:
                 kept.append(item)
         # Một match cô lập không đủ tin cậy để đổi hướng toàn bộ quân.
         return [a for a in kept if any(25**2<(a[1]-b[1])**2+(a[2]-b[2])**2<180**2 for b in kept)]
-
-    inner_points = staticmethod(inner_points)
 
     def drop_points(self):
         if self.zone is None:

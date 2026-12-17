@@ -22,11 +22,6 @@ def handle_reward(battle, state, frame, tick, cancelled):
             raise RuntimeError("Mất kết nối hoặc cần tải lại; dừng an toàn, không tự đăng nhập.")
         battle.popup_absent=0
         if battle.reward_wait is not None:
-            if log.isEnabledFor(logging.DEBUG):
-                width=battle.vision.reward_progress()
-                if width is not None and (battle.reward_bar is None or abs(width-battle.reward_bar)>=5):
-                    log.debug("Đếm ngược popup thưởng: %d px; không phát lại click",width)
-                    battle.reward_bar=width
             # Một số bộ chọn chỉ đóng khi hết countdown. Chờ frame mới, không chặn phím hay click lại.
             if tick-battle.reward_wait>24:
                 battle.vision.save_reward_stall()
@@ -59,8 +54,6 @@ def handle_reward(battle, state, frame, tick, cancelled):
         battle.vision.evidence(battle.started, f"reward_{frame.id}", (90, 220, 775, 533))
         battle.vision.evidence(battle.started, f"reward_choice_{frame.id}", (90, 220, 775, 533), points=(xy,))
         battle.reward_wait=tick
-        if log.isEnabledFor(logging.DEBUG):
-            battle.reward_bar = battle.vision.reward_progress()
         battle.controller.click(*xy,cancelled=cancelled)
         log.info("Đã gửi lựa chọn thưởng tại %s, đang xác minh popup đóng.", xy)
         return True
@@ -77,7 +70,6 @@ def handle_reward(battle, state, frame, tick, cancelled):
         battle.vision.evidence(battle.started, f"reward_after_{frame.id}",
                              ARMY_BAR if state == "IN_BATTLE" else (365, 566, 497, 616))
         battle.reward_wait=None
-        battle.reward_bar=None
         if battle.reward_troop and battle.active:
             battle.event_reward = (battle.reward_troop, tick + 2.5, ())
         battle.reward_troop = None
