@@ -14,13 +14,19 @@ def configure(config: Config, log_path: Path) -> None:
         datefmt="%H:%M:%S",
     )
     handlers = [logging.StreamHandler()]
+    file_error = None
     if config.log_to_file:
-        handlers.append(RotatingFileHandler(
-            log_path, maxBytes=5 * 1024 * 1024, backupCount=4, encoding="utf-8",
-        ))
+        try:
+            handlers.append(RotatingFileHandler(
+                log_path, maxBytes=5 * 1024 * 1024, backupCount=4, encoding="utf-8",
+            ))
+        except OSError as error:
+            file_error = error
     for handler in logger.handlers[:]:
         logger.removeHandler(handler)
         handler.close()
     for handler in handlers:
         handler.setFormatter(formatter)
         logger.addHandler(handler)
+    if file_error:
+        logger.warning("File log unavailable; continuing on console: %s", file_error)

@@ -110,6 +110,17 @@ class ConfigAndLoggerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Config(log_level="TRACE")
 
+    def test_file_log_open_failure_keeps_console(self):
+        logger = logging.Logger("coc")
+        console = io.StringIO()
+        with TemporaryDirectory() as folder:
+            log_path = Path(folder) / "missing" / "test.log"
+            with patch("system.logger.logging.getLogger", return_value=logger), redirect_stderr(console):
+                configure(Config(), log_path)
+                logger.info("loop continues")
+        self.assertIn("File log unavailable", console.getvalue())
+        self.assertIn("loop continues", console.getvalue())
+
     def test_reconfiguring_logger_does_not_duplicate_output(self):
         logger = logging.Logger("coc")
         console = io.StringIO()

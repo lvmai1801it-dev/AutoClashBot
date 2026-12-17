@@ -109,9 +109,16 @@ class AttackTests(unittest.TestCase):
         self.a.fresh()
         self.assertIsNone(self.a.points)
         self.assertEqual(self.a.drops,3)
-        with self.assertRaisesRegex(RuntimeError,"HWND"):
-            self.on("IN_BATTLE",hwnd=2)
+        self.on("UNKNOWN", hwnd=2)
+        self.assertEqual(self.a.hwnd, 2)
         self.assertEqual(self.input.click.call_count,3)
+        self.a.deck = [(0,"troops","dragon")]
+        self.a.card = self.a.verified_troops = 1
+        self.a.army_scanned = True
+        self.on("BATTLE_RESULT", hwnd=2)
+        self.on("HOME", hwnd=2)
+        self.on("HOME", hwnd=2)
+        self.assertEqual(self.a.completed, 1)
 
     def test_unknown_and_missing_deployment_cluster_do_not_click(self):
         self.on("UNKNOWN")
@@ -826,6 +833,18 @@ class P53AttackBarReplayTests(unittest.TestCase):
         cards=screen.remaining_cards({"warden","minion_prince"})
         self.assertIn((3,"troops","balloon",0),cards)
         self.assertTrue(all(card[3] == 0 for card in cards))
+
+    def test_evidence_write_failure_is_only_warning(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        screen = Screen()
+        screen.bgr = np.zeros((732,860,3),np.uint8)
+        with TemporaryDirectory() as folder:
+            screen.evidence_dir = Path(folder) / "existing-file"
+            screen.evidence_dir.touch()
+            with self.assertLogs("coc.SCREEN", level="WARNING") as logs:
+                screen.evidence(1, "army_before", (0, 619, 860, 727))
+        self.assertIn("Debug image unavailable", logs.output[0])
 
     def test_live_ram_rider_x6_is_still_available_at_final_scan(self):
         from pathlib import Path

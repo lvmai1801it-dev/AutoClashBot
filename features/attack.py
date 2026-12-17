@@ -10,6 +10,8 @@ from system.clock import now
 from vision.deployment import spread_spell_point
 
 log = logging.getLogger("coc.ATTACK")
+ARMY_BAR = (0, 619, 860, 727)
+ARMY_BAR = (0, 619, 860, 727)
 CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
 HOME_ACTIONS = {
     "HOME_EVENT_DISMISS": ((430, 535), "Dismiss home event announcement", ("HOME",)),
@@ -96,8 +98,8 @@ class Attack:
         self.last_id = frame.id
         if self.hwnd is not None and frame.hwnd != self.hwnd:
             self.fresh()
-            if self.controller and self.active:
-                raise RuntimeError("Render HWND đã đổi trong trận; dừng để xác minh lại, không gửi thao tác cũ.")
+            self.verified_hero_slots.clear()
+            log.info("Render HWND reacquired; checking fresh state before any new action.")
         self.hwnd = frame.hwnd
         state = self.vision.read(frame)
         tick = self.clock()
@@ -156,6 +158,7 @@ class Attack:
             self.reward_probe = None
             xy, troop = target
             self.reward_troop = troop if self.vision.popup == "reward" else None
+            self.vision.evidence(self.started, f"reward_{frame.id}", (90, 220, 775, 533))
             self.reward_wait=tick
             self.reward_bar=self.vision.reward_progress()
             self.controller.click(*xy,cancelled=cancelled)
@@ -239,6 +242,7 @@ class Attack:
             if self.active:
                 if not self.results:
                     raise RuntimeError("Trở về HOME mà chưa thấy kết quả; không tính trận thành công.")
+                self.vision.evidence(self.started, "home_verified", (21, 695, 89, 719))
                 if self.degraded:
                     self.partial += 1
                     log.warning("Returned home after partial battle; not counted as passed (%d).",self.partial)
@@ -291,6 +295,7 @@ class Attack:
                             self.verified_troops,self.card,len(self.deck or ()),bool(self.event_reward))
                 log.warning("Final army scan complete=%s; unresolved=%s",
                             self.army_scanned,sorted(self.unresolved_cards))
+            self.vision.evidence(self.started, "battle_result", (365, 566, 497, 616))
             self.results = True
             self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in HOME_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
@@ -419,6 +424,7 @@ class Attack:
             if not self.deck:
                 self.degraded = True
                 return
+            self.vision.evidence(self.started, "army_before", ARMY_BAR)
             log.info("Thanh quân: %s", ", ".join(name for _,_,name in self.deck))
             log.info("OCR tài nguyên đối thủ: %s", self.vision.resources(enemy=True))
         i,role,name=self.deck[self.card]
@@ -497,6 +503,7 @@ class Attack:
             if health_frame == self.last_id:
                 return False
             self.card += 1
+            self.vision.evidence(self.started, f"hero_{name}", ARMY_BAR)
             self.verified_heroes.add(name)
             self.verified_hero_slots.add(i)
             self.unresolved_cards.discard((role,name))
@@ -514,7 +521,6 @@ class Attack:
         log.info("Thả %s từ ô %d tại %s", name,i+1,pt)
         self._send(frame,cancelled,pt,"Thả quân",deployed,3,
                    can_retry=can_retry if role=="troops" else None)
-
 
     def _scan_army(self):
         began = perf_counter_ns()
@@ -534,6 +540,8 @@ class Attack:
             log.info("Final Army Scan recovery %d: %s",self.rescans,left)
             return
         self.army_scanned = True
+        log.info("Final Army verified: %s; unresolved=%s", cards, sorted(self.unresolved_cards))
+        self.vision.evidence(self.started, f"final_army_{self.last_id}", ARMY_BAR)
         if left:
             self.degraded = True
             log.warning("Final Army Scan found remaining or unreadable slots: %s",left)

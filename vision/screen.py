@@ -79,6 +79,7 @@ class Screen:
             self.zone = ort.InferenceSession(str(zone), sess_options=opts, providers=["CPUExecutionProvider"])
         self.ocr = AutoItOcr(default_samples_dir())
         self.gray = self.bgr = None
+        self.evidence_dir = None
         self.return_button = (430, 592)
         self.popup = None
         self.popup_anchor = None
@@ -137,13 +138,29 @@ class Screen:
             return "LOADING"
         return "UNKNOWN"
 
+    def evidence(self, battle, name, box):
+        if self.evidence_dir is None:
+            return
+        path = self.evidence_dir / f"battle_{battle:02d}" / f"{name}.png"
+        x1,y1,x2,y2 = box
+        self._save_crop(path, self.bgr[y1:y2,x1:x2])
+
+    @staticmethod
+    def _save_crop(path, image):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            ok, png = cv2.imencode(".png", image)
+            if not ok:
+                raise OSError("PNG encoding failed")
+            path.write_bytes(png.tobytes())
+        except (OSError, cv2.error) as error:
+            log.warning("Debug image unavailable: %s", error)
+            return False
+        return True
+
     def save_reward_stall(self, reason="reward-stall"):
         path = Path(gettempdir()) / f"AutoClashBot-{reason}-{uuid4().hex[:12]}.png"
-        try:
-            path.write_bytes(cv2.imencode(".png", self.bgr)[1].tobytes())
-        except (OSError, cv2.error) as error:
-            log.warning("Không lưu được ảnh màn thưởng: %s", error)
-        else:
+        if self._save_crop(path, self.bgr):
             log.info("Đã lưu ảnh màn thưởng: %s", path)
 
     def hit(self, name, box=None, threshold=.84):
@@ -223,12 +240,8 @@ class Screen:
         x = CARD_X[i]
         folder = Path(gettempdir()) / "AutoClashBot-army-live"
         path = folder / f"slot_{i+1:02d}.png"
-        try:
-            folder.mkdir(exist_ok=True)
-            if cv2.imwrite(str(path),self.bgr[653:702,x-31:x+31]):
-                log.info("Saved live portrait crop: %s",path.name)
-        except (OSError,cv2.error) as error:
-            log.warning("Could not save live portrait crop: %s",error)
+        if self._save_crop(path, self.bgr[653:702,x-31:x+31]):
+            log.info("Saved live portrait crop: %s",path.name)
 
     def scout_stamp(self):
         return self.gray[6:42,47:195].copy()

@@ -21,6 +21,8 @@ def main(argv=()) -> int:
     mode.add_argument("--observe", action="store_true", help="Chỉ nhận diện; không gửi thao tác")
     mode.add_argument("--attack", action="store_true", help="Chạy Battle thường trên tài khoản đang mở")
     mode.add_argument("--storage", action="store_true", help="Đọc sức chứa và Builder ở làng; không đánh")
+    parser.add_argument("--auto-start", action="store_true", help="Start once; exit on Stop, completion or error")
+    parser.add_argument("--evidence-dir", type=Path, help="Optional local crops from verified game states")
     parser.add_argument("--model", type=Path, help="Đường dẫn deploy_zone.onnx")
     parser.add_argument("--max-battles", type=int, help="Giới hạn số lần xác nhận tìm trận trong phiên")
     parser.add_argument("--manual-rewards", action="store_true", help="Không tự chọn phần thưởng")
@@ -40,9 +42,20 @@ def main(argv=()) -> int:
         print("Hãy chạy run.bat trong cửa sổ console Windows.")
         return 2
 
+    if args.auto_start and (not args.attack or args.max_battles is None):
+        parser.error("--auto-start requires --attack and --max-battles")
     import msvcrt
+    auto_start = args.auto_start
+    exit_code = 0
 
     def read_key() -> str:
+        nonlocal auto_start, exit_code
+        if auto_start:
+            auto_start = False
+            return "s"
+        if args.auto_start and lifecycle.status in (Status.STOPPED, Status.ERROR):
+            exit_code = int(lifecycle.status is Status.ERROR or lifecycle.session is None)
+            return "q"
         if not msvcrt.kbhit():
             return ""
         key = msvcrt.getwch()
@@ -72,6 +85,7 @@ def main(argv=()) -> int:
             from features.storage import StorageScan
             from vision.screen import Screen
             vision = Screen(args.model if args.attack else None)
+            vision.evidence_dir = args.evidence_dir
         except (ImportError, OSError, RuntimeError) as error:
             log.error("Không nạp được Vision M5: %s", error)
             return 2
@@ -144,7 +158,7 @@ def main(argv=()) -> int:
     finally:
         log.info("Đã đóng CoC Core")
         logging.shutdown()
-    return 0
+    return exit_code
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
