@@ -18,7 +18,10 @@ class MemuTests(unittest.TestCase):
                 find_memuc()
 
     def test_memuc_empty(self):
-        with patch("device.memu.subprocess.run", return_value=Mock(returncode=0, stdout=b"\r\n")):
+        def run(*args, **kwargs):
+            kwargs["stdout"].write(b"\r\n")
+            return Mock(returncode=0)
+        with patch("device.memu.subprocess.run", side_effect=run):
             with self.assertRaisesRegex(RuntimeError, "không trả về máy ảo"):
                 list_instances(Path("memuc.exe"))
 

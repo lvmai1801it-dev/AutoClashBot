@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import subprocess
+from tempfile import TemporaryFile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -76,10 +77,15 @@ def parse_instances(output: str) -> list[Instance]:
 
 def list_instances(memuc: Path) -> list[Instance]:
     try:
-        result = subprocess.run(
-            [str(memuc), "listvms"], cwd=memuc.parent, capture_output=True,
-            timeout=1.5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+        # MEMUC can leave a child holding redirected pipe handles on Windows.
+        with TemporaryFile() as out:
+            result = subprocess.run(
+                [str(memuc), "listvms"], cwd=memuc.parent, stdin=subprocess.DEVNULL,
+                stdout=out, stderr=subprocess.DEVNULL,
+                timeout=1.5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            out.seek(0)
+            raw = out.read()
     except subprocess.TimeoutExpired as error:
         raise RuntimeError("MEMUC listvms quá thời hạn 1,5 giây.") from error
     except OSError as error:
@@ -87,10 +93,10 @@ def list_instances(memuc: Path) -> list[Instance]:
     if result.returncode:
         raise RuntimeError(f"MEMUC listvms thất bại (mã {result.returncode}).")
     try:
-        output = result.stdout.decode("utf-8-sig")
+        output = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         try:
-            output = result.stdout.decode("mbcs" if os.name == "nt" else "utf-8")
+            output = raw.decode("mbcs" if os.name == "nt" else "utf-8")
         except UnicodeDecodeError as error:
             raise RuntimeError("Không giải mã được đầu ra MEMUC listvms.") from error
     instances = parse_instances(output)
