@@ -1,0 +1,43 @@
+timestamp_ict,resource,current_ocr,current_visual,capacity_ocr,capacity_visual,match,ocr_ms,background,evidence_path
+2026-12-17T14:46:27.864,gold,9382102,9382102,,,True,5.581,True,home_10_frames.png
+2026-12-17T14:46:27.864,elixir,9941911,9941911,,,True,3.58,True,home_10_frames.png
+2026-12-17T14:46:27.864,dark,160000,160000,,,True,4.268,True,home_10_frames.png
+2026-12-17T14:46:28.115,gold,9382102,9382102,,,True,3.516,True,home_10_frames.png
+2026-12-17T14:46:28.115,elixir,9941911,9941911,,,True,3.868,True,home_10_frames.png
+2026-12-17T14:46:28.115,dark,160000,160000,,,True,4.018,True,home_10_frames.png
+2026-12-17T14:46:28.377,gold,9382102,9382102,,,True,10.873,True,home_10_frames.png
+2026-12-17T14:46:28.377,elixir,9941911,9941911,,,True,4.637,True,home_10_frames.png
+2026-12-17T14:46:28.377,dark,160000,160000,,,True,6.041,True,home_10_frames.png
+2026-12-17T14:46:28.613,gold,9382102,9382102,,,True,5.587,True,home_10_frames.png
+2026-12-17T14:46:28.613,elixir,9941911,9941911,,,True,4.115,True,home_10_frames.png
+2026-12-17T14:46:28.613,dark,160000,160000,,,True,4.349,True,home_10_frames.png
+2026-12-17T14:46:28.834,gold,9382102,9382102,,,True,4.151,True,home_10_frames.png
+2026-12-17T14:46:28.834,elixir,9941911,9941911,,,True,3.379,True,home_10_frames.png
+2026-12-17T14:46:28.834,dark,160000,160000,,,True,3.717,True,home_10_frames.png
+2026-12-17T14:46:29.072,gold,9382102,9382102,,,True,4.403,True,home_10_frames.png
+2026-12-17T14:46:29.072,elixir,9941911,9941911,,,True,4.104,True,home_10_frames.png
+2026-12-17T14:46:29.072,dark,160000,160000,,,True,4.227,True,home_10_frames.png
+2026-12-17T14:46:29.297,gold,9382102,9382102,,,True,4.325,True,home_10_frames.png
+2026-12-17T14:46:29.297,elixir,9941911,9941911,,,True,3.33,True,home_10_frames.png
+2026-12-17T14:46:29.297,dark,160000,160000,,,True,3.946,True,home_10_frames.png
+2026-12-17T14:46:29.538,gold,9382102,9382102,,,True,5.485,True,home_10_frames.png
+2026-12-17T14:46:29.538,elixir,9941911,9941911,,,True,5.598,True,home_10_frames.png
+2026-12-17T14:46:29.538,dark,160000,160000,,,True,4.007,True,home_10_frames.png
+2026-12-17T14:46:29.772,gold,9382102,9382102,,,True,4.159,True,home_10_frames.png
+2026-12-17T14:46:29.772,elixir,9941911,9941911,,,True,3.362,True,home_10_frames.png
+2026-12-17T14:46:29.772,dark,160000,160000,,,True,3.297,True,home_10_frames.png
+2026-12-17T14:46:30.004,gold,9382102,9382102,,,True,3.336,True,home_10_frames.png
+2026-12-17T14:46:30.004,elixir,9941911,9941911,,,True,2.676,True,home_10_frames.png
+2026-12-17T14:46:30.004,dark,160000,160000,,,True,3.146,True,home_10_frames.png
+2026-12-17T14:46:51.252,gold,9382102,9382102,12500000,12500000,True,3.155,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:46:52.526,elixir,9941911,9941911,13000000,13000000,True,3.913,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:47:08.116,dark,160000,160000,160000,160000,True,3.427,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:47:29.666,gold,9382102,9382102,12500000,12500000,True,12.755,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:47:30.885,elixir,9941911,9941911,13000000,13000000,True,3.45,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:47:32.050,dark,160000,160000,160000,160000,True,4.637,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:47:50.583,gold,9382102,9382102,12500000,12500000,True,4.088,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:47:51.689,elixir,9941911,9941911,13000000,13000000,True,4.019,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:47:52.980,dark,160000,160000,160000,160000,True,5.607,not continuously sampled,capacity_4_cycles.png
+2026-12-17T14:48:21.062,gold,9382102,9382102,12500000,12500000,True,4.76,sampled background 16/17,capacity_4_cycles.png
+2026-12-17T14:48:22.279,elixir,9941911,9941911,13000000,13000000,True,8.95,sampled background 16/17,capacity_4_cycles.png
+2026-12-17T14:48:23.722,dark,160000,160000,160000,160000,True,3.965,sampled background 16/17,capacity_4_cycles.png

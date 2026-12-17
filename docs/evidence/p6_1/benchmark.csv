@@ -1,0 +1,10 @@
+metric,n,median_ms,p95_ms,max_ms
+capture_ms,10,5.832,14.679,16.355
+gold_ms,10,4.364,8.494,10.873
+elixir_ms,10,3.724,5.166,5.598
+dark_ms,10,4.012,5.28,6.041
+total_ms,10,12.184,18.66,21.567
+capacity_ocr_ms,15,3.965,10.091,12.755
+capacity_open_ms,14,664.0,750.0,750.0
+debug_png_on_ms,5,11.6622,13.9873,14.5156
+debug_png_off_ms,5,0.0021,0.0031,0.0033
