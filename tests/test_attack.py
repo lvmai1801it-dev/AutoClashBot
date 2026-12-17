@@ -134,7 +134,7 @@ class AttackTests(unittest.TestCase):
         self.enter()
         self.a.points = [(200,250)]
         self.a.deck = [(4,"spells","rage")]
-        self.v.spell_points = [(350,300),(450,320),(510,300)]
+        self.v.rage_points = [(350,300),(450,300),(510,300)]
         self.v.selected.return_value = self.v.known.return_value = True
         self.v.troop_count.return_value = 3
         self.on("IN_BATTLE")
@@ -151,7 +151,8 @@ class AttackTests(unittest.TestCase):
         self.enter()
         self.a.points = [(200,250)]
         self.a.deck = [(4,"spells","rage"), (5,"spells","freeze")]
-        self.v.spell_points = [(350,300)]
+        self.v.spell_points = [(400,350)]
+        self.v.rage_points = [(350,300)]
         self.v.troop_count.return_value = 4
         self.v.known.return_value = True
         self.v.selected.return_value = True
@@ -763,11 +764,12 @@ class SpellGeometryTests(unittest.TestCase):
     def test_rage_points_expand_inside_mask_when_lane_is_too_narrow(self):
         from itertools import combinations
         from math import dist
+        import cv2
         from vision.deployment import inner_points, spread_spell_point
         cls = np.zeros((732,860), np.uint8)
         cls[180:510,300:535] = 1
         cls[235:260,470:530] = 2
-        candidates = inner_points(cls, [(568,330),(574,345),(566,365)], 445,350)
+        candidates = inner_points(cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8)), [(568,330),(574,345),(566,365)], 445,350)
         used = []
         for _ in range(4):
             point = spread_spell_point(candidates,used)
@@ -777,12 +779,36 @@ class SpellGeometryTests(unittest.TestCase):
             used.append(point)
         self.assertGreaterEqual(min(dist(a,b) for a,b in combinations(used,2)),55)
 
+    def test_rage_targets_follow_one_parallel_row_inside_the_base(self):
+        import numpy as np
+        from vision.deployment import rage_line, spread_spell_point
+
+        safe = np.zeros((732, 860), dtype=np.uint8)
+        safe[240:440, 230:660] = 1
+        safe[:, 400:415] = 0
+        for troops in ([(210, 180), (660, 180)], [(210, 180), (620, 360)], [(180, 220), (180, 430)]):
+            row = rage_line(safe, troops, 440, 350)
+            placed = []
+            for _ in range(4):
+                point = spread_spell_point(row, placed)
+                self.assertIsNotNone(point)
+                self.assertTrue(safe[point[1], point[0]])
+                placed.append(point)
+            x, y = placed[0]
+            dx = troops[1][0] - troops[0][0]
+            dy = troops[1][1] - troops[0][1]
+            self.assertEqual(len(set(placed)), 4)
+            for a, b in placed:
+                self.assertLess(abs((a-x)*dy - (b-y)*dx), 2 * (dx**2 + dy**2)**.5)
+        self.assertEqual(rage_line(np.zeros_like(safe), troops, 440, 350), [])
+
     def test_spell_points_are_inside_and_clear_of_ui(self):
         cls = np.zeros((732,860), np.uint8)
         cls[200:460,280:590] = 1
         cls[295:325,328:360] = 2
+        import cv2
         from vision.deployment import inner_points
-        pts = inner_points(cls, [(200,250),(220,320),(200,400)], 435,330)
+        pts = inner_points(cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8)), [(200,250),(220,320),(200,400)], 435,330)
         self.assertGreaterEqual(len(pts),2)
         for x,y in pts:
             self.assertTrue(np.all(cls[y-14:y+15,x-14:x+15] == 1))

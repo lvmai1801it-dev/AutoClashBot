@@ -62,6 +62,7 @@ class Screen:
 
         self.collector_patterns = []
         self.spell_points = []
+        self.rage_points = []
         self.zone = None
         if zone is not None:
             for path in (ASSETS / "collectors").glob("*.png"):
@@ -485,5 +486,5 @@ class Screen:
     def drop_points(self):
         if self.zone is None:
             raise RuntimeError("Thiếu deploy_zone.onnx; không suy đoán tọa độ thả quân.")
-        points, self.spell_points = plan_deployment(self.zone, self.bgr, self.resource_hits)
+        points, self.spell_points, self.rage_points = plan_deployment(self.zone, self.bgr, self.resource_hits)
         return points

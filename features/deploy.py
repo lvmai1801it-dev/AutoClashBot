@@ -11,6 +11,10 @@ log = logging.getLogger("coc.ATTACK")
 FIELD = (0, 105, 860, 542)
 
 
+def spell_targets(battle, name):
+    return battle.vision.rage_points if name == "rage" else battle.vision.spell_points
+
+
 def deploy(battle, state, frame, cancelled):
     if state == "IN_BATTLE" and battle.event_reward and battle.deck is not None:
         confirm_event_troop(battle)
@@ -44,7 +48,7 @@ def deploy(battle, state, frame, cancelled):
             return
         battle.deck, battle.deck_probe = [], None
         for i,role,name in deck:
-            if role == "unknown" or (role == "spells" and not battle.vision.spell_points):
+            if role == "unknown" or (role == "spells" and not spell_targets(battle, name)):
                 battle.degraded = True
                 log.warning("Skipped army slot %d: unverified card or spell target",i+1)
                 if role == "unknown":
@@ -146,7 +150,7 @@ def deploy_card(battle, frame, cancelled):
         if not battle.vision.known(i,role,name):
             return skip_card(battle, f"{name}: selected portrait not verified")
         battle.selected_card = (i,role,name)
-    points = battle.vision.spell_points if role == "spells" else battle.points
+    points = spell_targets(battle, name) if role == "spells" else battle.points
     if not points:
         raise RuntimeError("No verified spell targets inside the base.")
     if name == "rage":
@@ -232,7 +236,7 @@ def scan_army(battle):
     battle.unresolved_cards.difference_update((role,name) for _,role,name,count in cards if count == 0)
     left = [c for c in cards if c[3] != 0]
     retry = [c[:3] for c in left if c[3] is not None
-             and (c[1] != "spells" or battle.vision.spell_points)]
+             and (c[1] != "spells" or spell_targets(battle, c[2]))]
     if retry and battle.rescans < 2:
         battle.rescans += 1
         battle.deck, battle.card = retry, 0

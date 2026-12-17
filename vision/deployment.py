@@ -1,6 +1,7 @@
 """Choose one map edge from points already validated by the ONNX mask."""
 import logging
-from math import hypot
+from itertools import combinations
+from math import dist, hypot
 from time import perf_counter
 
 import cv2
@@ -29,8 +30,7 @@ def choose_side(points, cx, cy, collectors):
     return [side[round(i*(len(side)-1)/(size-1))] for i in range(size)]
 
 
-def inner_points(cls, points, cx, cy):
-    safe = cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8))
+def inner_points(safe, points, cx, cy):
     out = []
     for x,y in points:
         # Project along each troop lane into the base, outside the HUD.
@@ -47,6 +47,28 @@ def inner_points(cls, points, cx, cy):
         cv2.line(lanes, a, b, 1, 115)
     return list(dict.fromkeys(out + [(x,y) for y in range(160,535,24) for x in range(86,811,24)
                                     if lanes[y,x] and safe[y,x]]))
+
+
+def rage_line(safe, troop_points, cx, cy):
+    """One straight row parallel to the deployed troop edge, shifted into the base."""
+    if len(troop_points) < 2:
+        return []
+    start, end = max(combinations(troop_points, 2), key=lambda pair: dist(*pair))
+    dx, dy = end[0]-start[0], end[1]-start[1]
+    steps = max(1, round(dist(start,end) / 18))
+    mid_x, mid_y = (start[0]+end[0])/2, (start[1]+end[1])/2
+    inward_x, inward_y = cx-mid_x, cy-mid_y
+    best = []
+    for depth in (.24, .40, .56, .72, .88):
+        row = []
+        for i in range(-1, steps+2):
+            x = round(start[0] + dx*i/steps + inward_x*depth)
+            y = round(start[1] + dy*i/steps + inward_y*depth)
+            if 86 <= x < 811 and 160 <= y < 535 and safe[y,x]:
+                row.append((x,y))
+        if len(row) > len(best):
+            best = row
+    return best
 
 
 def plan_deployment(zone, bgr, resource_hits):
@@ -95,14 +117,16 @@ def plan_deployment(zone, bgr, resource_hits):
     matched = perf_counter()
     points = choose_side(pts, cx, cy, stores)
     sided = perf_counter()
-    spells = inner_points(cls, points, cx, cy)
+    safe = cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8))
+    spells = inner_points(safe, points, cx, cy)
+    rage = rage_line(safe, points, cx, cy)
     done = perf_counter()
     times = (start, started, inferred, argmax, morphed, component, candidates, matched, sided, done)
     log.info("Planning ms prep=%.2f ONNX=%.2f argmax=%.2f mask=%.2f components=%.2f candidates=%.2f collectors=%.2f side=%.2f spell=%.2f total=%.2f",
              *((b-a)*1000 for a,b in zip(times,times[1:])), (done-start)*1000)
-    log.info("Deployment collectors=%s troop_points=%s spell_points=%s",
-             [(name,x,y) for _,x,y,name in stores], points, spells)
-    return points, spells
+    log.info("Deployment collectors=%s troop_points=%s spell_points=%s rage_points=%s",
+             [(name,x,y) for _,x,y,name in stores], points, spells, rage)
+    return points, spells, rage
 
 
 def spread_spell_point(points, placed):
