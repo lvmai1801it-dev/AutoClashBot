@@ -84,6 +84,7 @@ def confirm_event_troop(battle):
     name, deadline, previous = battle.event_reward
     slots = battle.vision.event_slots(name)
     if len(slots) == 1 and slots == previous:
+        battle.unresolved_cards.add(("troops", name))
         battle.card = len(battle.deck)
         battle.deck_probe = None
         battle.army_scanned = False

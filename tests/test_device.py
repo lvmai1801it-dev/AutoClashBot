@@ -237,6 +237,17 @@ class DeviceTests(unittest.TestCase):
             self.device.check()
         self.assertEqual(self.list_instances.call_count, 5)
 
+    def test_pinned_window_recovers_after_two_list_timeouts(self):
+        self.device.check()
+        self.windows.validate.side_effect = RuntimeError("stale render")
+        self.list_instances.side_effect = DiscoveryTimeout("timed out")
+        self.window.main = RUNNING.main_hwnd
+        with self.assertLogs("coc.DEVICE", level="INFO"):
+            self.assertIs(self.device.check(), self.window)
+        self.windows.resolve.assert_called_with(RUNNING.pid, RUNNING.main_hwnd)
+        self.assertEqual(self.device.instance, RUNNING)
+        self.assertEqual(self.list_instances.call_count, 3)
+
     def test_does_not_switch_instance_on_recovery(self):
         self.device.check()
         self.list_instances.return_value = [Instance(8, "Khác", 3, True, 4)]

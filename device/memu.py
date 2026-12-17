@@ -154,7 +154,21 @@ class Device:
             if self.instance is None:
                 raise
             log.warning("Pinned MEmu discovery timed out; one read-only retry.")
-            instances = list_instances(self.memuc)
+            try:
+                instances = list_instances(self.memuc)
+            except DiscoveryTimeout as timeout:
+                pinned = self.instance
+                # Like MyBot, try native window lookup without restarting the guest.
+                # No MEMUC identity update is possible: require the exact pinned main.
+                try:
+                    window = self.windows.resolve(pinned.pid, pinned.main_hwnd)
+                except (OSError, RuntimeError):
+                    raise timeout from None
+                if window.main != pinned.main_hwnd:
+                    raise
+                self.window = window
+                log.info("Recovered render within the same pinned MEmu main window.")
+                return window
         log.info("Phát hiện %d máy ảo đang chạy.", sum(vm.running for vm in instances))
         pinned = self.instance
         vm = select_instance(instances, pinned.index if pinned else self.index)

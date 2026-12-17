@@ -236,6 +236,24 @@ class AttackTests(unittest.TestCase):
         self.input.click.assert_called_with(160,220,cancelled=unittest.mock.ANY)
         self.assertEqual(self.a.drops,10)
 
+    def test_confirmed_reward_missing_from_final_scan_is_not_a_pass(self):
+        self.a.active = True
+        self.a.deck = []
+        self.a.points = [(160,220)]
+        self.a.verified_troops = 1
+        self.a.event_reward = ("event_ice_wizard", self.clock + 2.5, (0,))
+        self.v.event_slots.return_value = (0,)
+        self.v.remaining_cards.return_value = []
+        self.on("IN_BATTLE")
+        self.on("IN_BATTLE")
+        self.on("IN_BATTLE")
+        self.assertTrue(self.a.army_scanned)
+        self.assertIn(("troops","event_ice_wizard"),self.a.unresolved_cards)
+        self.on("BATTLE_RESULT")
+        self.on("HOME")
+        self.on("HOME")
+        self.assertEqual((self.a.completed,self.a.partial),(0,1))
+
     def test_final_scan_uses_new_slot_and_does_not_repeat_sent_drop(self):
         self.a.active=True
         self.a.points=[(160,220)]
@@ -985,6 +1003,23 @@ class P53AttackBarReplayTests(unittest.TestCase):
         self.assertEqual(screen.read(frame), "IN_BATTLE")
         pixels[565:590,720:846,:3] = 0
         self.assertEqual(screen.read(frame), "UNKNOWN")
+
+    def test_live_ice_wizard_with_pale_top_is_not_dropped_from_final_scan(self):
+        from pathlib import Path
+        import cv2
+        screen = Screen()
+        folder = Path(__file__).resolve().parents[1]/"docs/evidence/p5_4_1"
+        for path,count in ((folder/"battle_03_army_final.png",17),
+                           (folder/"battle_05_army_final.png",18),
+                           (folder.parent/"p5_4/live/battle_03/final_army_2012.png",19)):
+            with self.subTest(path=path):
+                bar = cv2.imread(str(path))
+                self.assertIsNotNone(bar)
+                screen.bgr = np.pad(bar, ((619,5),(0,0),(0,0)))
+                screen.gray = cv2.cvtColor(screen.bgr, cv2.COLOR_BGR2GRAY)
+                self.assertEqual(screen.event_slots("event_ice_wizard"), (0,))
+                self.assertIn((0,"troops","event_ice_wizard",count), screen.remaining_cards({}))
+                self.assertEqual(screen.select_position(0,"troops","event_ice_wizard"), (64,670))
 
     def test_live_ram_rider_x6_is_still_available_at_final_scan(self):
         from pathlib import Path

@@ -286,22 +286,33 @@ class Screen:
             filled = any(saturated[j:j+6].mean()>.62 for j in (0,3,6,9,12))
             depleted = allow_empty and not filled and self._zero_badge(i)
             scores = {}
+            counted = None
             for (role,stem),art in self.catalog.items():
                 key = role,self._unit_name(stem)
                 score = self._portrait(i,art)
-                # ImgXML patches can be very small; never infer a card on bare map.
-                if not stem.endswith("__imgxml") or (score >= .84 and
-                        (filled or (depleted and role in ("troops","spells")))):
-                    scores[key] = max(scores.get(key,-1.),score)
+                if stem.endswith("__imgxml"):
+                    if score < .84:
+                        continue
+                    if not filled:
+                        if role not in ("troops","spells"):
+                            continue
+                        # Ice Wizard's pale card top fails the color gate even at x17.
+                        # A strong portrait and readable positive badge establish a live card.
+                        if not depleted:
+                            if counted is None:
+                                counted = (self.troop_count(i) or 0) > 0
+                            if not counted:
+                                continue
+                scores[key] = max(scores.get(key,-1.),score)
             scored = sorted(((score,role,name) for (role,name),score in scores.items()),reverse=True)
             if not scored or scored[0][0]<.79:
-                if filled:
+                if filled or counted:
                     cards.append((i,"unknown",f"slot {i+1}"))
                 continue
             best,role,name = scored[0]
             other = scored[1][0] if len(scored)>1 else -1.
             if best-other<.025:
-                if filled:
+                if filled or counted:
                     cards.append((i,"unknown",f"slot {i+1}"))
                 continue
             cards.append((i,role,name))
@@ -439,7 +450,8 @@ class Screen:
             white = np.flatnonzero((edge > 215).mean(axis=0) >= .85)
             if white.size:
                 right = min(right, x+15+int(white[0]))
-        roi = (max(0,x-7),632,right,655)
+        # Leave the left edge of the quantity badge out of positive-count OCR.
+        roi = (max(0,x-5),632,right,655)
         if not self.remaining(i):
             zero = self.ocr_text(roi,"coc-autoclash-empty")
             if zero == "0" or self._zero_badge(i) or (self.gray is not None and self.locate(
