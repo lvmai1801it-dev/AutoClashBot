@@ -216,7 +216,8 @@ def troop_count(screen, i):
     """Đọc số lượng quân hoặc phép, loại phần viền chọn ô; trả None nếu chưa xác minh được."""
     x = CARD_X[i]
     right = min(860,x+35)
-    if screen.selected(i):
+    selected_card = screen.selected(i)
+    if selected_card:
         # The white selected edge can be misread as an extra "1".
         edge = screen.bgr[668:708,x+15:min(860,x+46)].min(axis=2)
         white = np.flatnonzero((edge > 215).mean(axis=0) >= .85)
@@ -224,24 +225,36 @@ def troop_count(screen, i):
             right = min(right, x+15+int(white[0]))
     # Leave the left edge of the quantity badge out of positive-count OCR.
     roi = (max(0,x-5),632,right,655)
+    positive_roi = None
+    # Selected badges enlarge the x glyph; the quantity still needs OCR agreement.
+    if anchor := screen.locate("troop_amount_x", (x-30,632,x+28,655), .84 if selected_card else .90):
+        u,v = anchor
+        # Compact 860x732 badges are spaced 74 px; stop before the bright rim.
+        # A badge shifted right still needs room for one complete digit.
+        stop = min(x+35, 90+74*i)
+        if stop-u-3 < 12:
+            stop = right if right-u-3 >= 10 else x+35
+        positive_roi = (u+3,v-9,stop,v+8)
     if not screen.remaining(i):
         # Ice Minion x18 can be paler than the live-card color gate. Require
         # the exact portrait and agreement of both positive-count profiles.
-        if screen.gray is not None and any(screen._portrait(i, art) >= .90
+        if positive_roi and screen.gray is not None and any(screen._portrait(i, art) >= .90
                for _, art in screen._unit_art("troops", "event_ice_minion")):
-            value = screen.ocr_text(roi, "coc-t-b")
+            value = screen.ocr_text(positive_roi, "coc-t-b")
             if (value.isascii() and value.isdigit() and 1 <= int(value) <= 999
-                    and value == screen.ocr_text(roi, "coc-t-s")):
+                    and value == screen.ocr_text(positive_roi, "coc-t-s")):
                 return int(value)
         zero = screen.ocr_text(roi,"coc-autoclash-empty")
         if zero == "0" or screen._zero_badge(i) or (screen.gray is not None and screen.locate(
                 "troop_xzero_gray",(x-9,632,min(860,x+35),657),.95)):
             return 0
         return None
-    a = screen.ocr_text(roi,"coc-t-b")
-    b = screen.ocr_text(roi,"coc-t-s")
+    if positive_roi is None:
+        return None
+    a = screen.ocr_text(positive_roi,"coc-t-b")
+    b = screen.ocr_text(positive_roi,"coc-t-s")
     if a != b:
-        c = screen.ocr_text(roi,"coc-troopcount").replace("-","")
+        c = screen.ocr_text(positive_roi,"coc-troopcount").replace("-","")
         a = c if c in (a,b) else ""
     if a.isascii() and a.isdigit() and 1 <= int(a) <= 999:
         return int(a)

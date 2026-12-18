@@ -5,6 +5,7 @@ from time import perf_counter_ns
 import numpy as np
 
 from features.reward import ARMY_BAR, confirm_event_troop
+from features.troop_batch import GROUP_SIZE, TroopGroup, drop_plan, troop_points, troop_step
 from vision.deployment import spread_spell_point
 
 log = logging.getLogger("coc.ATTACK")
@@ -16,10 +17,28 @@ def spell_targets(battle, name):
     return battle.vision.rage_points if name == "rage" else battle.vision.spell_points
 
 
+def log_initial_counts(vision, deck, search, frame_id):
+    """Doc so tung o tren cung mot frame, chi ghi mot lan truoc khi tha."""
+    sections = {"troops": [], "spells": [], "unknown": []}
+    for slot, role, name in sorted(deck):
+        if role not in sections:
+            continue
+        count = None if role == "unknown" else vision.troop_count(slot)
+        amount = "N/A" if count is None else f"x{count}"
+        label = name if role != "unknown" else "?"
+        sections[role].append(f"#{slot+1} {label}={amount}")
+    log.info("[ARMY OCR] phase=start search=%s frame=%s | troops: %s | spells: %s | unknown: %s",
+             search, frame_id, *(", ".join(items) or "-" for items in sections.values()))
+
+
 def deploy(battle, state, frame, cancelled):
     """Điều phối zoom, lập điểm, chọn ô và thả sau khi điều kiện loot đã đạt."""
     if state == "IN_BATTLE" and battle.event_reward and battle.deck is not None:
         confirm_event_troop(battle, frame)
+        return
+    if battle.troop_group is not None:
+        if troop_step(battle, frame, cancelled):
+            skip_card(battle, "troop group not verified")
         return
     if battle.deck is not None and battle.card >= len(battle.deck):
         if state == "IN_BATTLE" and not battle.army_scanned:
@@ -28,7 +47,7 @@ def deploy(battle, state, frame, cancelled):
     if battle.zoom_out and not battle.zoomed and not zoom_ready(battle, state, cancelled):
         return
     if battle.points is None:
-        battle.points = battle.vision.drop_points()
+        battle.points = tuple(battle.vision.drop_points())
         if not battle.points and not battle.rechecked_zone:
             battle.rechecked_zone = True
             battle.points = None
@@ -44,6 +63,7 @@ def deploy(battle, state, frame, cancelled):
         if deck != battle.deck_probe:
             battle.deck_probe = deck
             return
+        log_initial_counts(battle.vision, deck, battle.started, frame.id)
         battle.deck, battle.deck_probe = [], None
         for i,role,name in deck:
             if role == "unknown" or (role == "spells" and not spell_targets(battle, name)):
@@ -98,19 +118,27 @@ def deploy_card(battle, frame, cancelled):
     """Xử lý một ô quân, tướng hay phép; chờ nhận diện ô và xác minh thả trước khi đi tiếp."""
     i,role,name=battle.deck[battle.card]
     counted=role in ("troops","spells")
-    if counted:
+    if counted and (role == "spells" or battle.vision.selected(i)):
         if not battle.vision.known(i,role,name):
             return skip_card(battle, f"{name}: slot identity changed")
+        began = perf_counter_ns()
         count = battle.vision.troop_count(i)
+        if role == "troops":
+            log.debug("[DEPLOY] Pre-group OCR %s frame=%d ms=%.3f count=%s",
+                      name, frame.id, (perf_counter_ns()-began)/1e6, count)
         if count is None:
             tick = battle.clock()
             if battle.count_unread_since is None:
                 battle.count_unread_since = tick
+                log.info("[ARMY OCR] phase=before slot=%d unit=%s count=N/A frame=%d selected=%s",
+                         i+1, name, frame.id, battle.vision.selected(i))
             elif tick-battle.count_unread_since > 2.5:
-                skip_card(battle, "unreadable quantity")
+                battle.vision.evidence(battle.started, f"ocr_unreadable_slot_{i+1}_{frame.id}", ARMY_BAR)
+                skip_card(battle, f"{name}: unreadable quantity")
             return
         battle.count_unread_since = None
         if count == 0:
+            log.info("[ARMY OCR] phase=before slot=%d unit=%s count=0 frame=%d", i+1,name,frame.id)
             battle.unresolved_cards.discard((role,name))
             battle.card += 1
             return
@@ -135,6 +163,24 @@ def deploy_card(battle, frame, cancelled):
     points = spell_targets(battle, name) if role == "spells" else battle.points
     if not points:
         return skip_card(battle, "no verified target")
+    if role == "troops":
+        key = (i,name,count)
+        if battle.retry_card == key:
+            return skip_card(battle, f"{name}: no-progress retry already used")
+        ordered = troop_points(battle, name)
+        plan = drop_plan(ordered, count)
+        log.info("[DROP PLAN] %s count=%d edge_points=%s first_group=%s",
+                 name, count, ordered, plan[:GROUP_SIZE])
+        if name.startswith("event_"):
+            log.info("[EVENT DROP] %s count=%d saved_points=%s reverse_plan=%s",
+                     name, count, battle.points, plan)
+            battle.vision.evidence(battle.started, f"event_plan_{frame.id}", FIELD, points=plan[:len(ordered)])
+        battle.troop_group = TroopGroup((i,role,name), count, plan)
+        battle.unresolved_cards.add((role,name))
+        log.info("[ARMY OCR] phase=before slot=%d unit=%s count=%d frame=%d", i+1,name,count,frame.id)
+        if troop_step(battle, frame, cancelled):
+            skip_card(battle, "troop group not verified")
+        return
     if name == "rage":
         pt = spread_spell_point(points,battle.rage_attempted)
         if pt is None:
@@ -143,27 +189,20 @@ def deploy_card(battle, frame, cancelled):
     else:
         pt = points[battle.drops%len(points)]
     old = count if counted else None
-    health_frame = unchanged_frame = None
-    stable_unchanged = False
+    if counted:
+        log.info("[ARMY OCR] phase=before slot=%d unit=%s count=%d frame=%d", i+1,name,count,frame.id)
+    health_frame = None
     def deployed(s):
         """Xác nhận lần thả qua số lượng hoặc thanh máu tướng trên các frame mới."""
-        nonlocal health_frame, unchanged_frame, stable_unchanged
+        nonlocal health_frame
         if s not in live:
             return False
         if counted:
             if not battle.vision.known(i,role,name):
                 return False
             remaining = battle.vision.troop_count(i)
-            if remaining == old and s == "IN_BATTLE" and battle.vision.selected(i):
-                stable_unchanged = unchanged_frame is not None and unchanged_frame < battle.last_id
-                unchanged_frame = battle.last_id
-            else:
-                unchanged_frame = None
-                stable_unchanged = False
             if remaining == old-1:
                 battle.mark_deployed()
-                battle.retry_card = None
-                battle.verified_troops += (role == "troops")
                 if name == "rage":
                     battle.rage_used.append(pt)
                 log.info("Verified %s slot=%d x%d -> x%d at %s", name,i+1,old,remaining,pt)
@@ -188,19 +227,9 @@ def deploy_card(battle, frame, cancelled):
         battle.unresolved_cards.discard((role,name))
         log.info("Verified deployed hero health bar: %s slot=%d at %s",name,i+1,pt)
         return True
-    def can_retry(state):
-        """Cho phép thử đúng một điểm khác nếu frame mới chứng minh số quân chưa giảm."""
-        key = (i, name, old)
-        if (state != "IN_BATTLE" or not stable_unchanged or len(points)<2
-                or battle.retry_card == key or battle.selected_card!=(i,role,name)):
-            return False
-        battle.retry_card = key
-        return True
-
     battle.drops += 1
     log.info("Thả %s từ ô %d tại %s", name,i+1,pt)
-    battle._send(frame,cancelled,pt,"Thả quân",deployed,3,
-               can_retry=can_retry if role=="troops" else None)
+    battle._send(frame,cancelled,pt,"Thả quân",deployed,3)
 
 
 def skip_card(battle, reason):

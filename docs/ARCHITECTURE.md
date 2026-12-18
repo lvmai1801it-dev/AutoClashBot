@@ -65,6 +65,10 @@ Smart Farm mặc định tắt. Tab Tấn công đặt mục tiêu 1–100% củ
 
 Chỉ bấm Next ở nút đã nhận diện khi còn ngân sách Find/Next và thấy dấu hiệu phí Gold. Hết lượt hoặc phí chưa xác minh thì bấm End Battle đã nhận diện, đợi Result/HOME theo trạng thái thực. Nếu đồng hồ đưa game vào trận, chỉ thoát khi thấy nút thoát đã xác minh; không thao tác thanh quân. Khi thấy HOME, nhường `StorageScan` đọc lại tài nguyên hiện tại và dùng Max của cùng Session trước khi dừng.
 
+### Thả quân theo nhóm
+
+Quân thường và quân sự kiện dùng cùng một kế hoạch điểm ONNX. Mỗi nhóm tối đa bốn tap; production vẫn nhận diện màn hình mới trước từng tap MEMUC, nhưng chỉ đọc lại số quân sau nhóm. Popup có quyền ngắt đoạn triển khai ở frame tiếp theo; quét lại thanh quân theo chân dung và số lượng mới, không dùng lại slot cũ. Hero và phép vẫn xác minh từng lần. Không gom nhiều tap trong một lệnh Android: thử nghiệm hủy MEMUC trên Windows cho thấy thao tác guest đã nhận có thể tiếp tục chạy.
+
 Template đặt tại [`assets/templates/`](../assets/templates), dữ liệu OCR ở [`assets/OcrSamples/`](../assets/OcrSamples), ImgXML có thể bổ sung từ bản MyBot local hợp lệ. Mọi vùng ảnh và tọa độ dùng hệ client game 860×732.
 
 ### MEmu thu nhỏ

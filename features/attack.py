@@ -8,18 +8,15 @@ from state.session import Session
 from system.clock import now, wall_now
 from features.deploy import deploy, skip_card
 from features.search import search_step
-from features.reward import ARMY_BAR, handle_reward
+from features.reward import ARMY_BAR, CHEST_STATES, handle_chest, handle_reward
 
 log = logging.getLogger("coc.ATTACK")
 BATTLE_HUD = (0, 532, 860, 727)
 BATTLE_LIMIT = 225
-CHEST_WAIT_SKIP = "CHEST_WAIT_SKIP"
 HOME_ACTIONS = {
     "HOME_WELCOME": ((440, 540), "Dismiss welcome back notice", ("HOME",)),
     "HOME_EVENT_DISMISS": ((430, 535), "Dismiss home event announcement", ("HOME",)),
-    "STAR_BONUS_CLAIM": ((430, 540), "Nhận quà Star Bonus", (CHEST_WAIT_SKIP, "CHEST_OPENING", "CHEST_SKIP_CONFIRM")),
-    "CHEST_OPENING": ((804, 560), "Bỏ qua hiệu ứng mở rương", ("CHEST_SKIP_CONFIRM", "HOME")),
-    "CHEST_SKIP_CONFIRM": ((534, 443), "Xác nhận nhận quà rương", ("HOME",)),
+    "STAR_BONUS_CLAIM": ((430, 540), "Nhận quà Star Bonus", CHEST_STATES),
 }
 
 @dataclass
@@ -59,7 +56,7 @@ class Attack:
         self.stop_reason = None
         self.reward_wait = self.reward_troop = self.reward_probe = None
         self.reward_unverified = False
-        self.popup_absent = self.menu_attempts = 0
+        self.popup_absent = self.menu_attempts = self.chest_taps_sent = 0
         self.active = self.results = False
         self.screen = ""
         self.since = clock()
@@ -157,6 +154,10 @@ class Attack:
     def fresh(self):
         # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
         """Bỏ mẫu OCR/nhận diện tạm khi tiếp tục, giữ trận và lệnh đang chờ kiểm chứng."""
+        if self.troop_group:
+            self.troop_group.interrupted = True
+            self.troop_group.probe = None
+            self.troop_group.verify_by = self.clock() + .65
         self.points = self.deck_probe = self.selected_card = None
         self.count_unread_since = self.loot_probe = self.loot_since = None
         self.rechecked_zone = False
@@ -228,10 +229,7 @@ class Attack:
             self.recovering_at = None
             if state == "IN_BATTLE" and self.deck is not None:
                 self._resume_deployment()
-        if state == CHEST_WAIT_SKIP and (not self.active or self.results):
-            if self.reward_currency and tick-self.since > 75:
-                self.vision.save_reward_stall()
-                raise RuntimeError("Nút Skip của rương chưa xuất hiện; không bấm khi chưa xác minh.")
+        if handle_chest(self, state, frame, cancelled):
             return False
         if state in HOME_ACTIONS and (not self.active or self.results):
             if self.reward_currency or state in ("HOME_EVENT_DISMISS", "HOME_WELCOME"):
@@ -240,6 +238,7 @@ class Attack:
                            30 if state == "STAR_BONUS_CLAIM" else 12)
             return False
         if state == "HOME":
+            self.chest_taps_sent = 0
             return self._home(frame, tick, cancelled)
         elif state == "ATTACK_MENU" and not self.active:
             if self.farm_targets and not self.home_admitted:
@@ -274,7 +273,7 @@ class Attack:
             self.results = True
             if self.degraded:
                 self.vision.evidence(self.started, f"partial_result_{frame.id}", (365, 566, 497, 616))
-            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s == CHEST_WAIT_SKIP or s in HOME_ACTIONS,18)
+            self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s in CHEST_STATES or s in HOME_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
             if tick-self.since > {"SEARCHING":60,"LOADING":20,"UNKNOWN":8}[state]:
                 raise RuntimeError(f"{state} quá thời hạn; không bấm khi chưa xác minh màn hình.")
@@ -340,6 +339,7 @@ class Attack:
         """Xóa trạng thái triển khai của một trận mà không đặt lại số lượt của phiên."""
         self.event_issue = self.reward_unverified = False
         self.degraded = self.army_scanned = self.zoomed = self.rechecked_zone = False
+        self.troop_group = None
         self.card = self.drops = self.verified_troops = self.rescans = 0
         self.points = self.deck = self.deck_probe = self.selected_card = None
         self.zoom_probe = self.retry_card = self.count_unread_since = None
@@ -358,7 +358,7 @@ class Attack:
     def _wait_for_action(self, state, frame, tick):
         """Kiểm chứng lệnh trên frame mới; chặn thao tác mới khi còn đợi hoặc đã quá hạn."""
         if self.pending and self.pending.name == "Mở Battle thường" and (
-            state == CHEST_WAIT_SKIP or state in HOME_ACTIONS
+            state in CHEST_STATES or state in HOME_ACTIONS
         ):
             # Return Home can briefly expose Battle before a queued chest appears.
             self.pending = None
@@ -392,7 +392,7 @@ class Attack:
                     self.vision.save_reward_stall("battle-menu")
                 elif p.name == "Search Next":
                     self.vision.save_reward_stall("search-next")
-                elif any(p.name == action[1] for action in HOME_ACTIONS.values()):
+                elif "rương" in p.name or any(p.name == action[1] for action in HOME_ACTIONS.values()):
                     self.vision.save_reward_stall()
                 raise RuntimeError(f"Không xác minh được {p.name}; không gửi lại.")
             else:
@@ -403,6 +403,8 @@ class Attack:
         """Giữ ô đang chọn nếu frame mới vẫn xác minh đúng quân và số còn lại."""
         self.deck_probe = None
         self.verified_hero_slots.clear()
+        if self.troop_group:
+            return  # Xác minh số đã gửi, không phát lại kế hoạch cũ.
         # Đã quét xong và không còn thao tác hay phần thưởng chưa xác minh: không hủy chứng cứ cũ.
         if self.army_scanned and not self.unresolved_cards and not self.event_reward and not self.reward_wait:
             return
@@ -419,8 +421,11 @@ class Attack:
 
     def _wait_for_battle_screen(self, state, frame, tick):
         """Đợi màn hình trận thật sau chuyển cảnh và đánh dấu trận dở nếu chỉ thấy làng."""
-        if self.engaged_at is not None:
+        if self.engaged_at is not None and not self.chest_taps_sent:
             if state in ("UNKNOWN", "LOADING", "SEARCHING"):
+                if self.troop_group and not self.troop_group.interrupted:
+                    self.troop_group.interrupted = True
+                    self.troop_group.probe = None
                 if self.pending:
                     self.pending.can_retry = None
                 if self.recovering_at is None and tick-self.since >= .75:

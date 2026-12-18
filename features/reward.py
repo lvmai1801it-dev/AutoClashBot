@@ -3,6 +3,31 @@ import logging
 
 log = logging.getLogger("coc.ATTACK")
 ARMY_BAR = (0, 619, 860, 727)
+CHEST_STATES = {"CHEST_TAP", "CHEST_CONTINUE"}
+
+
+def handle_chest(battle, state, frame, cancelled):
+    """Chạm rương tối đa năm lần trên các frame còn thấy ruong.png."""
+    if state not in CHEST_STATES or (battle.active and not battle.results):
+        return False
+    if not battle.reward_currency:
+        return True
+    if state == "CHEST_CONTINUE":
+        battle._send(frame, cancelled, battle.vision.chest_button, "Tiếp tục sau quà rương",
+                     lambda s: s in ("HOME", "HOME_WELCOME", "HOME_EVENT_DISMISS", "STAR_BONUS_CLAIM"), 12)
+        return True
+    if battle.chest_taps_sent >= 5:
+        return True
+
+    battle.chest_taps_sent += 1
+    point = battle.vision.chest_button
+    log.info("[CHEST] Tap %d/5", battle.chest_taps_sent)
+    if battle.chest_taps_sent == 5:
+        battle._send(frame, cancelled, point, "Chạm rương lần cuối",
+                     lambda s: s in ("CHEST_CONTINUE", "HOME"), 15)
+    else:
+        battle.controller.click(*point, cancelled=cancelled)
+    return True
 
 
 def handle_reward(battle, state, frame, tick, cancelled):
@@ -14,6 +39,12 @@ def handle_reward(battle, state, frame, tick, cancelled):
                 if battle.pending.name == "Thả quân" and battle.card < len(battle.deck):
                     battle.unresolved_cards.add(battle.deck[battle.card][1:])
                 battle.pending = None
+            # Thanh quân có thể dịch sau popup; giữ tên, không giữ slot hay gửi lại nhóm.
+            battle.unresolved_cards.update(card[1:] for card in battle.deck[battle.card:])
+            if battle.troop_group and battle.troop_group.sent:
+                log.info("[BATCH] Popup interrupted %s after %d sends; recheck new bar.",
+                         battle.troop_group.card[2], battle.troop_group.sent)
+            battle.troop_group = None
             battle.card = len(battle.deck)
             battle.verified_hero_slots.clear()  # A reward can shift every slot.
             battle.army_scanned = False

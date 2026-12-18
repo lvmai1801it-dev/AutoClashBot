@@ -33,9 +33,7 @@ MARKS = {
     "battle_surrender": (13, 537, 126, 606),
     "return": (365, 566, 497, 616), "result": (382, 123, 482, 142),
     "star_bonus_title": (239, 174, 625, 208), "star_bonus_claim": (352, 512, 508, 568),
-    "chest_taps": (377, 511, 494, 544), "chest_skip": (783, 550, 824, 570),
-    "chest_tap": (387, 210, 442, 235),
-    "chest_title": (282, 245, 578, 284), "chest_yes": (505, 425, 562, 459),
+    "ruong": (310, 205, 550, 393), "chest_continue": (350, 507, 494, 566),
 }
 POPUPS = ("reward", "reward_end", "connection", "inactivity")
 
@@ -66,6 +64,8 @@ class Screen:
                 raise RuntimeError(f"Template không hợp lệ: {path.name}")
             return t
         self.templates = {p.stem:load(p) for cat in ("ui","popups") for p in (ASSETS/cat).glob("*.png")}
+        # Reuse the 6x6 "x" from the existing x0 badge (same match as ImgXML AmountX).
+        self.templates["troop_amount_x"] = self.templates["troop_xzero_compact"][5:11, 5:11].copy()
         self.catalog = {(cat,p.stem):load(p) for cat in ("troops","heroes","spells") for p in (ASSETS/cat).glob("*.png")}
         for role,name,file in IMGXML_CARDS:
             if (path := IMGXML_BAR / file).is_file():
@@ -95,6 +95,21 @@ class Screen:
         self.return_button = (430, 592)
         self.popup = None
         self.popup_anchor = None
+        self.chest_button = None
+
+    def _chest_state(self):
+        """Nhận diện rương theo ruong.png hoặc nút Continue."""
+        self.chest_button = None
+        if (point := self.locate("chest_continue", MARKS["chest_continue"], .94)):
+            x, y = point
+            b, g, r = cv2.split(self.bgr[y-11:y+11, x-40:x+40].astype(np.int16))
+            if ((g-r > 25) & (g-b > 55)).mean() >= .28:
+                self.chest_button = point
+                return "CHEST_CONTINUE"
+        if point := self.locate("ruong", MARKS["ruong"], .85):
+            self.chest_button = (point[0], point[1]+53)
+            return "CHEST_TAP"
+        return None
 
     def read(self, frame):
         """Cập nhật ảnh BGR và xám từ BGRX 860×732, rồi trả nhãn màn hình, kể cả UNKNOWN."""
@@ -109,14 +124,6 @@ class Screen:
             self.popup, self.popup_anchor = "inactivity", anchor
         if self.popup:
             return "POPUP"
-        # The Skip label can still be visible behind its confirmation dialog.
-        if self.hit("chest_title", threshold=.92) and self.hit("chest_yes", threshold=.92):
-            return "CHEST_SKIP_CONFIRM"
-        if (self.gray[550:570,783:824].max() > 220 and self.hit("chest_skip", threshold=.92)
-            and self.hit("chest_taps", threshold=.92)):
-            return "CHEST_OPENING"
-        if self.hit("chest_tap", threshold=.93) and self.hit("chest_taps", threshold=.92):
-            return "CHEST_WAIT_SKIP"
         return_home = self.locate("return",(356,560,504,621),.94)
         if return_home and (self.hit("result") or self.locate("r5_victory",(357,208,508,255),.88)):
             self.return_button = return_home
@@ -138,6 +145,9 @@ class Screen:
             and self.hit("battle_damage", threshold=.92)
         ):
             return "IN_BATTLE"
+        chest = self._chest_state()
+        if chest:
+            return chest
         if (self.hit("home_welcome_title", (273,151,590,194), .94)
                 and self.hit("home_welcome_okay", (385,514,494,570), .94)):
             return "HOME_WELCOME"
