@@ -31,11 +31,11 @@ flowchart TD
 | [`state/session.py`](../state/session.py) | ID, thời điểm, bộ đếm và `Session.resources` trong RAM. Pause/Resume giữ phiên; Stop giải phóng phiên và không tắt giả lập. |
 | [`device/memu.py`](../device/memu.py), [`window.py`](../device/window.py) | Tìm MEMUC, xác minh index/tên/PID và HWND render; hướng phục hồi chỉ tìm lại đúng instance. Khi MEMUC timeout, chỉ chấp nhận fallback Win32 thuộc đúng PID và main HWND đã ghim. |
 | [`device/capture.py`](../device/capture.py) | BitBlt vào DIB BGRX top-down, stride 3.440 byte với 860×732. Giữ đệm theo HWND, frame có ID và thời điểm chụp. Bỏ qua frame đồng nhất tạm thời; lỗi kéo dài kết thúc phiên thay vì tái dùng ảnh cũ. |
-| [`device/input.py`](../device/input.py) | Production `GuestInput` dùng MEMUC; trước và trong thao tác xác minh target, quyền thao tác, cancellation và mouse capture. Không đổi con trỏ/foreground. `InputController` Win32 cũ không phải backend mặc định. |
+| [`device/input.py`](../device/input.py) | Production `GuestInput` dùng MEMUC: một lệnh guest ghi chuỗi sự kiện evdev cho batch tap, trước và trong thao tác xác minh target, quyền thao tác, cancellation và mouse capture. Không đổi con trỏ/foreground; mặc định batch 8 tap, khoảng cách 20 ms. |
 | [`vision/screen.py`](../vision/screen.py), [`vision/OCR_Clash_Bot.py`](../vision/OCR_Clash_Bot.py) | Phân loại màn hình từ ảnh thật; đối chiếu template, giải mã glyph TXT theo ROI. Profile dùng lại trong tiến trình; giá trị không chắc chắn không trở thành x0. |
 | [`features/storage.py`](../features/storage.py) | Dùng chung cho `--storage` và Battle. Đọc HOME, mở/đóng bảng Max thiếu, cập nhật `Session.resources` và trả quyền cho Battle khi xong. |
 | [`features/attack.py`](../features/attack.py) | Một trạng thái trận và một thao tác chờ xác minh; kiểm lượt Find/Next, chuyển HOME/trinh sát/trận/kết quả. Tại HOME, chờ `StorageScan` rồi mới gửi input Battle; giới hạn 0 chỉ cho đọc tài nguyên. |
-| [`features/deploy.py`](../features/deploy.py), [`vision/deployment.py`](../vision/deployment.py) | ONNX giới hạn điểm thả, nhận dạng thẻ, chọn Hero/quân/phép. Rage chọn một hàng song song đội hình, các ô có số lượng phải giảm sau thao tác. |
+| [`features/deploy.py`](../features/deploy.py), [`features/deploy_cards.py`](../features/deploy_cards.py), [`vision/deployment.py`](../vision/deployment.py) | ONNX giới hạn điểm thả, PrepareAttack, kế hoạch theo điểm kiểu DropOnPixel, chọn/thả/xác minh từng loại thẻ trên frame mới. Cho phép đợt đầu tại `OPPONENT_FOUND` khi loot, camera, ONNX và thanh quân đã xác minh; CC/Siege cần bằng chứng dương hai frame mới. Rage chọn một hàng song song đội hình, các ô có số lượng phải giảm sau thao tác. |
 | [`vision/army.py`](../vision/army.py), [`resources.py`](../vision/resources.py), [`scout.py`](../vision/scout.py), [`evidence.py`](../vision/evidence.py) | Các hàm dùng chung ảnh hiện tại, template và OCR do Screen giữ; không tạo capture mới hoặc thêm tầng kế thừa. |
 | [`features/search.py`](../features/search.py) | Áp dụng điều kiện loot đã xác minh, giữ Next trong hạn mức và chờ đổi đối thủ, hoặc tự thoát về làng khi hết lượt. |
 | [`features/reward.py`](../features/reward.py) | Chọn thưởng nhận diện được, kiểm popup đóng và quân mới thực sự xuất hiện. Quân sự kiện đã nhận phải được xác minh hết. |
@@ -67,7 +67,7 @@ Chỉ bấm Next ở nút đã nhận diện khi còn ngân sách Find/Next và 
 
 ### Thả quân theo nhóm
 
-Quân thường và quân sự kiện dùng cùng một kế hoạch điểm ONNX. Mỗi nhóm tối đa bốn tap; production vẫn nhận diện màn hình mới trước từng tap MEMUC, nhưng chỉ đọc lại số quân sau nhóm. Popup có quyền ngắt đoạn triển khai ở frame tiếp theo; quét lại thanh quân theo chân dung và số lượng mới, không dùng lại slot cũ. Hero và phép vẫn xác minh từng lần. Không gom nhiều tap trong một lệnh Android: thử nghiệm hủy MEMUC trên Windows cho thấy thao tác guest đã nhận có thể tiếp tục chạy.
+Quân thường và quân sự kiện dùng cùng một kế hoạch điểm ONNX, chia số tap theo từng điểm như MyBot DropOnPixel. Mỗi batch mặc định 8 tap trong một lệnh guest evdev, gửi xong mới bắt đầu chờ cập nhật giao diện và xác minh trên frame mới. Popup/Pause/Stop có quyền ngắt sau batch hiện hành; không phát lại batch chưa chốt, quét lại thanh quân theo chân dung và số lượng mới, không dùng lại slot cũ. Hero và phép vẫn xác minh từng lần.
 
 Template đặt tại [`assets/templates/`](../assets/templates), dữ liệu OCR ở [`assets/OcrSamples/`](../assets/OcrSamples), ImgXML có thể bổ sung từ bản MyBot local hợp lệ. Mọi vùng ảnh và tọa độ dùng hệ client game 860×732.
 

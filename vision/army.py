@@ -231,52 +231,85 @@ def _zero_badge(screen, i):
     return screen.gray is not None and not screen.remaining(i) and screen.locate(
         "troop_xzero_compact",(x-15,633,min(860,x+33),659),.96) is not None
 
-def troop_count(screen, i):
-    """Đọc số lượng quân hoặc phép, loại phần viền chọn ô; trả None nếu chưa xác minh được."""
+def find_slot(screen, role, name):
+    """Tìm duy nhất một ô còn nhận ra đúng vai trò và tên; dùng khi thanh quân dịch chuyển."""
+    try:
+        cards = screen.deck(allow_empty=True)
+    except (RuntimeError, AttributeError):
+        return None
+    matches = [slot for slot, card_role, card_name in cards if card_role == role and card_name == name]
+    return matches[0] if len(matches) == 1 else None
+
+
+def quantity_roi(screen, i):
+    """Tính ROI số lượng dương của ô i, loại phần viền trắng ô đang chọn ở mép phải."""
     x = CARD_X[i]
-    right = min(860,x+35)
+    right = min(860, x + 35)
     selected_card = screen.selected(i)
     if selected_card:
         # The white selected edge can be misread as an extra "1".
-        edge = screen.bgr[668:708,x+15:min(860,x+46)].min(axis=2)
+        edge = screen.bgr[668:708, x + 15:min(860, x + 46)].min(axis=2)
         white = np.flatnonzero((edge > 215).mean(axis=0) >= .85)
         if white.size:
-            right = min(right, x+15+int(white[0]))
+            right = min(right, x + 15 + int(white[0]))
     # Leave the left edge of the quantity badge out of positive-count OCR.
-    roi = (max(0,x-5),632,right,655)
+    roi = (max(0, x - 5), 632, right, 655)
     positive_roi = None
     # Selected badges enlarge the x glyph; the quantity still needs OCR agreement.
     # Viền trắng ô đang chọn làm mẫu chữ x mờ hơn (điểm thật ~0.78) nên hạ ngưỡng riêng.
-    if anchor := screen.locate("troop_amount_x", (x-30,632,x+28,655), .76 if selected_card else .90):
-        u,v = anchor
+    if anchor := screen.locate("troop_amount_x", (x - 30, 632, x + 28, 655), .76 if selected_card else .90):
+        u, v = anchor
         # Dừng ở mép phải ô hiện tại (đã loại viền chọn) để không cắt chữ số hoặc sang ô kế.
-        positive_roi = (u+3,v-9,right,v+8)
+        positive_roi = (u + 3, v - 9, right, v + 8)
+    return bool(selected_card), roi, positive_roi
+
+
+def _positive_number(text, *, strip_dash=False):
+    """Chuẩn hóa một chuỗi OCR số lượng thành số nguyên dương 1–999, hoặc None."""
+    if strip_dash:
+        text = text.replace("-", "")
+    if text.isascii() and text.isdigit() and 1 <= int(text) <= 999:
+        return int(text)
+    return None
+
+
+def _positive_count(screen, roi):
+    """Đọc số quân dương bằng ba profile OCR hiện có; chỉ nhận khi hai kết quả hợp lệ trùng nhau.
+
+    Thứ tự này giữ đường nhanh hai lượt OCR khi `coc-t-b` và `coc-t-s` khớp, đồng thời dùng
+    `coc-troopcount` làm trọng tài khi một profile đọc lệch (ví dụ Ice Minion x8/x13).
+    """
+    first = _positive_number(screen.ocr_text(roi, "coc-t-b"))
+    second = _positive_number(screen.ocr_text(roi, "coc-t-s"))
+    if first is not None and first == second:
+        return first
+    third = _positive_number(screen.ocr_text(roi, "coc-troopcount"), strip_dash=True)
+    valid = [value for value in (first, second, third) if value is not None]
+    return next((value for value in valid if valid.count(value) >= 2), None)
+
+
+def troop_count(screen, i):
+    """Đọc số lượng quân hoặc phép, loại phần viền chọn ô; trả None nếu chưa xác minh được."""
+    x = CARD_X[i]
+    selected_card, roi, positive_roi = quantity_roi(screen, i)
     if not screen.remaining(i):
         # Ice Minion x18 can be paler than the live-card color gate. Require
-        # the exact portrait and agreement of both positive-count profiles.
+        # the exact portrait and multi-profile positive-count agreement.
         # Viền chọn trắng hạ điểm chân dung Ice Minion còn ~0.89 nên hạ ngưỡng riêng.
         ice_min = .86 if selected_card else .90
         if positive_roi and screen.gray is not None and any(screen._portrait(i, art) >= ice_min
                for _, art in screen._unit_art("troops", "event_ice_minion")):
-            value = screen.ocr_text(positive_roi, "coc-t-b")
-            if (value.isascii() and value.isdigit() and 1 <= int(value) <= 999
-                    and value == screen.ocr_text(positive_roi, "coc-t-s")):
-                return int(value)
-        zero = screen.ocr_text(roi,"coc-autoclash-empty")
+            value = _positive_count(screen, positive_roi)
+            if value is not None:
+                return value
+        zero = screen.ocr_text(roi, "coc-autoclash-empty")
         if zero == "0" or screen._zero_badge(i) or (screen.gray is not None and screen.locate(
-                "troop_xzero_gray",(x-9,632,min(860,x+35),657),.95)):
+                "troop_xzero_gray", (x - 9, 632, min(860, x + 35), 657), .95)):
             return 0
         return None
     if positive_roi is None:
         return None
-    a = screen.ocr_text(positive_roi,"coc-t-b")
-    b = screen.ocr_text(positive_roi,"coc-t-s")
-    if a != b:
-        c = screen.ocr_text(positive_roi,"coc-troopcount").replace("-","")
-        a = c if c in (a,b) else ""
-    if a.isascii() and a.isdigit() and 1 <= int(a) <= 999:
-        return int(a)
-    return None
+    return _positive_count(screen, positive_roi)
 
 def remaining(screen,i):
     """Dùng độ bão hòa chân dung để phân biệt ô còn hiện màu, không phải kết quả đếm quân."""

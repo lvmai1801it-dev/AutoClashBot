@@ -79,7 +79,7 @@ class Runtime:
                       stop_when_reached=getattr(args, "stop_when_targets_reached", True),
                       sides_mode=getattr(args, "sides", "single"),
                       batch_size=getattr(args, "batch_size", 8),
-                      tap_gap_ms=getattr(args, "tap_gap_ms", 40))
+                      tap_gap_ms=getattr(args, "tap_gap_ms", 20))
 
     def _restore(self, main):
         """Giữ hành động đang chờ xác minh nhưng cấm thử gửi lại sau restore."""
@@ -88,8 +88,7 @@ class Runtime:
         self.source.begin_restore(main)
         if self.feature is not None:
             self.feature.fresh()
-            if not self.options.storage and self.feature.pending:
-                self.feature.pending.can_retry = None
+            if not self.options.storage:
                 self.feature.menu_attempts = 0
 
     def step(self, cancelled=cancel_never):

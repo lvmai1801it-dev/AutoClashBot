@@ -1,9 +1,10 @@
-"""Gửi thao tác đến MEmu đã xác minh; đường chạy hiện tại dùng MEMUC guest input."""
+"""Gửi thao tác đến MEmu đã xác minh bằng sự kiện cảm ứng evdev qua MEMUC guest."""
 from contextlib import nullcontext
 import ctypes as ct
 from ctypes import wintypes as w
 import logging
 import re
+import struct
 import subprocess
 from tempfile import TemporaryFile
 from time import perf_counter
@@ -12,11 +13,12 @@ from device.window import GAME_SIZE
 from system.clock import sleep
 
 log = logging.getLogger("coc.INPUT")
+TAP_HOLD = .02
+MAX_BATCH = 16
+ABS_MT_SLOT, ABS_MT_TOUCH_MAJOR, ABS_MT_POSITION_X, ABS_MT_POSITION_Y = 0x2F, 0x30, 0x35, 0x36
+ABS_MT_TRACKING_ID, ABS_MT_PRESSURE = 0x39, 0x3A
+EV_SYN, EV_KEY, SYN_REPORT, BTN_TOOL_FINGER = 0x00, 0x01, 0x00, 0x145
 
-DOWN, UP, MOVE = 0x0201, 0x0202, 0x0200
-CLICK_MS = 40
-MAX_HOLD_MS = 10_000
-MESSAGE_TIMEOUT_MS = 70
 
 def _point(x, y):
     """Kiểm tra tọa độ nguyên nằm trong vùng client game 860×732."""
@@ -25,109 +27,45 @@ def _point(x, y):
         raise ValueError("Tọa độ phải là số nguyên trong vùng 860x732.")
     return x, y
 
-class InputController:
-    """Đường nhập Win32 cũ qua thông điệp cửa sổ, không dùng cho lệnh chạy hiện tại."""
-    def __init__(self, device, is_running, *, clock=perf_counter, wait=sleep):
-        """Gắn Device và hàm kiểm tra chạy; khai báo SendMessageTimeoutW cho đường Win32."""
-        self._device, self._is_running = device, is_running
-        self._clock, self._wait = clock, wait
-        self._send = ct.WinDLL("user32", use_last_error=True).SendMessageTimeoutW
-        self._send.restype = ct.c_ssize_t  # LRESULT
-        self._send.argtypes = (w.HWND, w.UINT, ct.c_size_t, ct.c_ssize_t,
-                               w.UINT, w.UINT, ct.POINTER(ct.c_size_t))
 
-    def _dispatch(self, hwnd, message, position):
-        """Gửi một thông điệp với tọa độ client; báo lỗi nếu việc nhận thông điệp chưa rõ."""
-        x, y = position  # Input HWND == Render HWND; LPARAM chứa tọa độ client.
-        result = ct.c_size_t()
-        ct.set_last_error(0)
-        if self._send(hwnd, message, int(message != UP), (y << 16) | x,
-                      0x0023, MESSAGE_TIMEOUT_MS, ct.byref(result)):
-            return  # LRESULT của cửa sổ có thể bằng 0 dù API đã gửi.
-        error = ct.get_last_error()
-        if error == 1460:
-            raise TimeoutError(f"Windows message 0x{message:04X} quá hạn; chưa rõ thao tác đã nhận.")
-        if error:
-            raise ct.WinError(error)
-        raise RuntimeError(f"Không rõ kết quả gửi Windows message 0x{message:04X}.")
+def _pack(events, fmt):
+    """Mã hóa các sự kiện evdev thành khối input_event native của guest."""
+    return b"".join(struct.pack(fmt, 0, 0, kind, code, value) for kind, code, value in events)
 
-    def _guard(self, cancelled):
-        """Ngắt thao tác khi Core không còn chạy hoặc có yêu cầu hủy."""
-        if not self._is_running() or (cancelled is not None and (cancelled() or not self._is_running())):
-            raise InterruptedError("Input bị hủy hoặc Core không RUNNING.")
 
-    def _wait_until(self, until, cancelled):
-        """Chờ đến mốc đồng hồ trong các khoảng ngắn để vẫn nhận yêu cầu hủy."""
-        while True:
-            self._guard(cancelled)
-            remaining = until - self._clock()
-            if remaining <= 0:
-                return
-            self._wait(min(remaining, .02))
+def _tap_pair(x, y, max_x, max_y, fmt, tracking_id):
+    """Tạo cặp sự kiện chạm xuống/nhả giống chuỗi _pinch đã xác minh trên MEmu."""
+    sx = round(x * max_x / GAME_SIZE[0])
+    sy = round(y * max_y / GAME_SIZE[1])
+    down = _pack(((3, ABS_MT_SLOT, 0), (3, ABS_MT_TRACKING_ID, tracking_id),
+                  (3, ABS_MT_POSITION_Y, sy), (3, ABS_MT_TOUCH_MAJOR, 5),
+                  (3, ABS_MT_PRESSURE, 8), (3, ABS_MT_POSITION_X, sx),
+                  (EV_KEY, BTN_TOOL_FINGER, 1), (EV_SYN, SYN_REPORT, 0)), fmt)
+    up = _pack(((3, ABS_MT_SLOT, 0), (3, ABS_MT_TRACKING_ID, -1),
+                (EV_KEY, BTN_TOOL_FINGER, 0), (EV_SYN, SYN_REPORT, 0)), fmt)
+    return down, up
 
-    def _same_target(self, instance, window, *, cleanup=False):
-        """Xác minh lại chính HWND ban đầu; không tìm đích mới giữa nhấn và nhả."""
-        current = self._device.instance
-        active_window = self._device.window
-        if (current is not instance and not (cleanup and current is None)
-                or active_window is not None and (active_window.main, active_window.render)
-                != (window.main, window.render)):
-            raise RuntimeError("Input target đã đổi trong lúc thao tác.")
-        # Không gọi Device.check/rediscover giữa DOWN và UP, kể cả khi hủy.
-        self._device.windows.validate(window, instance.pid)
 
-    def _gesture(self, start, end, duration_ms, cancelled):
-        """Gửi chuỗi nhấn, di chuyển, nhả; khi lỗi chỉ cố nhả trên đích đã xác minh cũ."""
-        if type(duration_ms) is not int or not 1 <= duration_ms <= MAX_HOLD_MS:
-            raise ValueError(f"Thời lượng phải là số nguyên 1–{MAX_HOLD_MS} ms.")
-        self._guard(cancelled)
-        if self._device.instance is None or self._device.window is None:
-            raise RuntimeError("Device chưa sẵn sàng cho Input.")
-        window = self._device.check()
-        instance = self._device.instance
-        if (not window.render or instance.pid <= 0 or window.render_size != GAME_SIZE
-                or window.render_title != "RenderWindowWindow"):
-            raise RuntimeError("Input target không phải RenderWindowWindow 860x732 đã xác minh.")
-        self._guard(cancelled)
-        hwnd = window.render
-        last = start
-        try:
-            self._dispatch(hwnd, DOWN, start)
-            began = self._clock()
-            if start != end:
-                steps = max(1, duration_ms // 30)
-                for i in range(1, steps + 1):
-                    self._wait_until(began + duration_ms * i / steps / 1000, cancelled)
-                    self._same_target(instance, window)
-                    last = tuple(a + round((b - a) * i / steps) for a, b in zip(start, end))
-                    self._dispatch(hwnd, MOVE, last)
-            else:
-                self._wait_until(began + duration_ms / 1000, cancelled)
-            self._same_target(instance, window)
-        except BaseException as error:
-            # DOWN có thể đã được nhận ngay cả khi timeout. Chỉ thả trên đích cũ.
-            try:
-                self._same_target(instance, window, cleanup=True)
-                self._dispatch(hwnd, UP, last)
-            except BaseException as release_error:
-                error.add_note(f"Không thể thả an toàn trên Input HWND cũ: {release_error}")
-            raise
-        # Nếu chính UP báo timeout, không gửi UP lần nữa.
-        self._dispatch(hwnd, UP, last)
-        return True
+def _escape(data):
+    """Đổi byte thành chuỗi escape octal cho printf của shell Android."""
+    return "".join("\\%03o" % byte for byte in data)
 
-    def click(self, x, y, *, cancelled=None):
-        """Bấm ngắn tại một tọa độ client bằng đường Win32 cũ."""
-        return self.long_press(x, y, CLICK_MS, cancelled=cancelled)
 
-    def long_press(self, x, y, duration_ms, *, cancelled=None):
-        """Giữ tại một tọa độ client trong thời lượng đã kiểm tra."""
-        point = _point(x, y)
-        return self._gesture(point, point, duration_ms, cancelled)
-
-    def swipe(self, x1, y1, x2, y2, duration_ms, *, cancelled=None):
-        """Kéo từ điểm đầu đến điểm cuối bằng đường Win32 cũ, có thể hủy."""
-        return self._gesture(_point(x1, y1), _point(x2, y2), duration_ms, cancelled)
+def _tap_command(path, max_x, max_y, fmt, points, gap_ms):
+    """Dựng một lệnh guest mở thiết bị một lần, ghi từng tap và luôn nhả cảm ứng khi thoát."""
+    pairs = [_tap_pair(x, y, max_x, max_y, fmt, 201 + index % 100)
+             for index, (x, y) in enumerate(points)]
+    release = pairs[-1][1] if pairs else _tap_pair(0, 0, max_x, max_y, fmt, 201)[1]
+    lines = ["set -e", f"exec 3>{path}",
+             f"trap 'set +e; printf \"{_escape(release)}\" >&3 2>/dev/null' EXIT"]
+    for index, (down, up) in enumerate(pairs):
+        lines.append(f"printf '{_escape(down)}' >&3")
+        lines.append(f"sleep {TAP_HOLD:.3f}")
+        lines.append(f"printf '{_escape(up)}' >&3")
+        if gap_ms and index < len(pairs) - 1:
+            lines.append(f"sleep {gap_ms / 1000:.3f}")
+    lines.extend(("trap - EXIT", "exec 3>&-", "echo ok"))
+    return "; ".join(lines)
 
 
 class _GuiThreadInfo(ct.Structure):
@@ -141,9 +79,9 @@ class GuestInput:
     """Gửi lệnh chạm trong Android qua MEMUC, không gửi thông điệp chuột Windows."""
 
     def __init__(self, device, is_running):
-        """Gắn Device, tạo bộ nhớ liên kết thiết bị cảm ứng và đếm lệnh MEMUC."""
+        """Gắn Device, dò thiết bị cảm ứng theo phiên bản render và đếm lệnh MEMUC."""
         self._device, self._is_running = device, is_running
-        self._touch_binding = self._touch = None
+        self._touch_binding = None
         self.memuc_calls = 0
         user32 = ct.WinDLL("user32", use_last_error=True)
         self._thread = user32.GetWindowThreadProcessId
@@ -165,39 +103,58 @@ class GuestInput:
     def click(self, x, y, *, cancelled=None):
         """Gửi một lần chạm guest tại tọa độ đã kiểm tra; không gửi lại khi không rõ kết quả."""
         x, y = _point(x, y)
-        self._guest(f"input tap {x} {y}", cancelled)
+        self._run_taps([(x, y)], 0, cancelled, timeout=4.)
         return True
 
     def click_batch(self, points, gap_ms=40, *, cancelled=None):
-        """Gửi nhiều tap trong một lệnh MEMUC, giới hạn 16 tap và kiểm tra hủy khi đang chạy."""
+        """Gửi nhiều tap trong một lệnh MEMUC bằng evdev; giới hạn 16 tap và hủy có kiểm soát."""
         points = [_point(x, y) for x, y in points]
         if not points:
             return True
-        if len(points) > 16:
+        if len(points) > MAX_BATCH:
             raise ValueError("Batch tap tối đa 16 điểm để giữ stop latency hữu hạn.")
         if type(gap_ms) is not int or not 0 <= gap_ms <= 100:
             raise ValueError("Khoảng cách tap phải là số nguyên 0–100 ms.")
-        parts = []
-        for index, (x, y) in enumerate(points):
-            if index and gap_ms:
-                parts.append(f"sleep {gap_ms / 1000:.3f}")
-            parts.append(f"input tap {x} {y}")
-        timeout = max(4., 2. + len(points) * (.45 + gap_ms / 1000))
-        self._guest(" && ".join(parts), cancelled, timeout=timeout, drain=True)
+        timeout = max(3., 2. + len(points) * (.12 + gap_ms / 1000))
+        self._run_taps(points, gap_ms, cancelled, timeout)
         return True
+
+    def _touch_device(self, cancelled=None):
+        """Dò thiết bị cảm ứng đa chạm và định dạng input_event của guest theo render đã ghim."""
+        device = self._device
+        current = device.check()
+        instance = device.instance
+        cached = self._touch_binding
+        if cached and cached[0] is instance and cached[1] == current.render:
+            return cached[2:]
+        listing = self._guest("uname -m; getevent -pl", cancelled, output=True, timeout=6.)
+        current = device.check()
+        instance = device.instance
+        path, max_x, max_y = _touchscreen(listing)
+        arch = listing.splitlines()[0].strip() if listing else ""
+        fmt = "<qqHHi" if arch in ("x86_64", "aarch64") else "<iiHHi"
+        self._touch_binding = instance, current.render, path, max_x, max_y, fmt
+        return path, max_x, max_y, fmt
+
+    def _run_taps(self, points, gap_ms, cancelled, timeout):
+        """Thực thi chuỗi tap trong một lệnh guest; lỗi thiết bị sẽ buộc dò lại lần sau."""
+        path, max_x, max_y, fmt = self._touch_device(cancelled)
+        command = _tap_command(path, max_x, max_y, fmt, points, gap_ms)
+        try:
+            self._guest(command, cancelled, timeout=timeout, drain=True)
+        except (OSError, RuntimeError) as error:
+            if not isinstance(error, InterruptedError):
+                self._touch_binding = None
+            raise
 
     def zoom_out(self, *, cancelled=None):
         """Thu nhỏ bản đồ bằng chụm hai điểm; dò lại thiết bị nếu instance hoặc HWND thay đổi."""
-        current = self._device.check()
-        instance = self._device.instance
-        if (self._touch_binding is None or self._touch_binding[0] is not instance
-                or self._touch_binding[1] != current.render):
-            self._touch = _touchscreen(self._guest("getevent -pl", cancelled, output=True))
-            self._touch_binding = instance, current.render
         try:
-            self._guest(_pinch(*self._touch), cancelled)
-        except (OSError, RuntimeError):
-            self._touch_binding = None
+            path, max_x, max_y, _ = self._touch_device(cancelled)
+            self._guest(_pinch(path, max_x, max_y), cancelled)
+        except (OSError, RuntimeError) as error:
+            if not isinstance(error, InterruptedError):
+                self._touch_binding = None
             raise
 
     def _guest(self, command, cancelled, *, output=False, timeout=4., drain=False):
@@ -249,6 +206,7 @@ class GuestInput:
                         if status:
                             raise RuntimeError(f"MEMUC guest command exited {status}; no retry.")
                         if cancel is not None:
+                            cancel.completed = True
                             log.info("Active MEMUC batch finished; no next batch sent.")
                             raise cancel
                         if output:
@@ -256,8 +214,10 @@ class GuestInput:
                             return result.read().decode(errors="replace")
                         return None
                     if perf_counter() >= deadline:
-                        raise TimeoutError("MEMUC guest command timed out; delivery uncertain; no retry.")
-                    sleep(.02)
+                        error = TimeoutError("MEMUC guest command timed out; delivery uncertain; no retry.")
+                        error.started = True
+                        raise error
+                    sleep(.01)
             finally:
                 if child.poll() is None:
                     child.kill()
@@ -271,11 +231,11 @@ def _touchscreen(listing):
         listing, re.M | re.S,
     ):
         axes = [re.search(rf"\b{axis}\s*:[^\n]*\bmin 0, max (\d+)", block)
-                for axis in ("ABS_MT_SLOT","ABS_MT_POSITION_X","ABS_MT_POSITION_Y")]
+                for axis in ("ABS_MT_SLOT", "ABS_MT_POSITION_X", "ABS_MT_POSITION_Y")]
         if all(axes) and "ABS_MT_TRACKING_ID" in block and "BTN_TOOL_FINGER" in block:
             slots, x, y = (int(a[1]) for a in axes)
             if slots >= 1 and x >= 300 and y >= 300:
-                matches.append((path,x,y))
+                matches.append((path, x, y))
     if len(matches) != 1:
         raise RuntimeError("Cannot identify one MEmu multi-touch device.")
     return matches[0]
@@ -284,22 +244,24 @@ def _touchscreen(listing):
 def _pinch(path, max_x, max_y, *, inward=True):
     # RektBot's symmetric two-contact evdev pinch; one guest command, no desktop input.
     """Tạo chuỗi sự kiện chụm hai điểm trong guest và nhả cả hai điểm khi thoát lệnh."""
-    width,height = GAME_SIZE
-    cx,cy = width//2,height//2
-    start,end = (310,17) if inward else (45,305)
+    width, height = GAME_SIZE
+    cx, cy = width // 2, height // 2
+    start, end = (310, 17) if inward else (45, 305)
+
     def ev(*values):
         """Tạo một lệnh sendevent cho thiết bị cảm ứng đã xác định."""
-        return "sendevent " + path + " " + " ".join(map(str,values))
-    release = [ev(3,47,0),ev(3,57,-1),ev(3,47,1),ev(3,57,-1),ev(1,325,0),ev(0,0,0)]
+        return "sendevent " + path + " " + " ".join(map(str, values))
+
+    release = [ev(3, 47, 0), ev(3, 57, -1), ev(3, 47, 1), ev(3, 57, -1), ev(1, 325, 0), ev(0, 0, 0)]
     # Release both contacts even if a sendevent fails or the shell exits early.
-    cmds = ["set -e", "trap 'set +e; " + "; ".join(release) + "' EXIT", ev(1,325,1)]
+    cmds = ["set -e", "trap 'set +e; " + "; ".join(release) + "' EXIT", ev(1, 325, 1)]
     for i in range(13):
-        r = start + (end-start)*i/12
-        for slot,x in enumerate((cx-r,cx+r)):
-            cmds.append(ev(3,47,slot))
+        r = start + (end - start) * i / 12
+        for slot, x in enumerate((cx - r, cx + r)):
+            cmds.append(ev(3, 47, slot))
             if not i:
-                cmds.extend((ev(3,57,201+slot),ev(3,54,round(cy*max_y/height)),
-                             ev(3,48,5),ev(3,58,8)))
-            cmds.append(ev(3,53,round(x*max_x/width)))
-        cmds.extend((ev(0,0,0),"sleep 0.02"))
+                cmds.extend((ev(3, 57, 201 + slot), ev(3, 54, round(cy * max_y / height)),
+                             ev(3, 48, 5), ev(3, 58, 8)))
+            cmds.append(ev(3, 53, round(x * max_x / width)))
+        cmds.extend((ev(0, 0, 0), "sleep 0.02"))
     return "; ".join(cmds)

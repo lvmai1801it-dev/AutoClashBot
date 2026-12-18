@@ -102,6 +102,8 @@ def search_step(battle, frame, state, tick, cancelled):
              decision,battle.loot_mode,battle.effective_loot)
     if decision == "ACCEPT" and not battle.search_only:
         battle.loot_ok = True
+        if battle.metrics.get("opponent_accepted_at") is None:
+            battle.metrics["opponent_accepted_at"] = perf_counter_ns()
     elif not battle.search_exhausted and battle.vision.scout_next_cost_is_gold(buttons[0]):
         next_opponent(battle,frame,cancelled,tick,buttons[0])
     else:

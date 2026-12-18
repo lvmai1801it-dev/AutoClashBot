@@ -13,10 +13,11 @@
 | OCR tài nguyên HOME, popup Max | [`features/storage.py`](../features/storage.py) `StorageScan.step()`; [`vision/screen.py`](../vision/screen.py) `Screen.home_resources()`, `storage_popups()`, `storage_capacity()`; `Session.resources` lưu số theo phiên |
 | OCR đối thủ / Next an toàn | [`features/search.py`](../features/search.py) `search_step()`, `next_opponent()`, `check_loot()`; [`vision/scout.py`](../vision/scout.py), [`vision/resources.py`](../vision/resources.py) và [`vision/evidence.py`](../vision/evidence.py) |
 | Nhận diện cảnh | [`vision/screen.py`](../vision/screen.py) `Screen.read()`, `locate()`, `MARKS`; xác nhận trên frame thực tế có đủ các mốc UI |
-| Hero / số lượng thẻ | [`vision/army.py`](../vision/army.py) `deck()`, `hero_health()`, `troop_count()`, `remaining_cards()`; [`features/deploy.py`](../features/deploy.py) `deploy_card()`, `scan_army()` |
+| Hero / số lượng thẻ | [`vision/army.py`](../vision/army.py) `deck()`, `hero_health()`, `troop_count()`, `remaining_cards()`, `find_slot()`; [`features/deploy_cards.py`](../features/deploy_cards.py) `deploy_card()`, `_read_count()`, `skip_card()`; [`features/deploy.py`](../features/deploy.py) `scan_army()` |
 | Điểm Rage | [`vision/deployment.py`](../vision/deployment.py) `plan_deployment()`, `rage_line()`, `spread_spell_point()`; đối chiếu mặt nạ và điểm thực tế |
 | Quà/quân sự kiện | [`features/reward.py`](../features/reward.py) `handle_reward()`, `confirm_event_troop()`; `Screen.reward_target()`, `event_slots()` |
-| Timeout/hồi phục ở trận | [`features/attack.py`](../features/attack.py) `Attack.step()`, `_wait_for_action()`, `_wait_for_battle_screen()` |
+| Timeout/hồi phục ở trận | [`features/attack.py`](../features/attack.py) `Attack.step()`, `_wait_for_action()`, `_wait_for_battle_screen()`; [`features/troop_batch.py`](../features/troop_batch.py) lifecycle batch READY→SENDING→SENT→VERIFYING và xác minh sau khi gửi xong |
+| Input MEmu | [`device/input.py`](../device/input.py) `GuestInput.click()`, `click_batch()`, `zoom_out()`, `_guest()`; chuỗi evdev trong một lệnh guest, giữ callback hủy, kiểm tra capture và instance |
 | Debug | [`system/logger.py`](../system/logger.py) `configure()`; `--debug-log` để tăng log, `--evidence-dir` để bật ảnh, `Screen.evidence()` để lưu vùng ảnh cần thiết |
 
 ## Thêm template hoặc chữ số

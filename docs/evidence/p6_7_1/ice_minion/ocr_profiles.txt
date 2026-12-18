@@ -1,0 +1,16 @@
+Nguồn: ảnh chụp thật P6.7 Acceptance 2026-12-18 (không phải nghiệm thu P6.7.1).
+Kiểm tra lại bằng vision.army.troop_count sau P6.7.1.
+
+battle_07 frame=remaining-army-7acd4faec9c9.png:
+  slot=1 selected=True remaining=False roi=(59, 632, 99, 655) positive_roi=(74, 635, 99, 652)
+  portrait_event_ice_minion=[(0.8909438252449036, 'event_ice_minion')]
+  OCR coc-t-b='13' coc-t-s='11' coc-troopcount='13-' coc-ms='11' empty=''
+  P6.7 troop_count=None (coc-t-s đọc 11 khác coc-t-b); P6.7.1 troop_count=13 (kỳ vọng 13)
+  event_slots=(0,)
+
+battle_10 frame=remaining-army-12018ef6c227.png:
+  slot=1 selected=True remaining=False roi=(59, 632, 99, 655) positive_roi=(79, 635, 99, 652)
+  portrait_event_ice_minion=[(0.8909441828727722, 'event_ice_minion')]
+  OCR coc-t-b='8' coc-t-s='11' coc-troopcount='8-' coc-ms='11' empty=''
+  P6.7 troop_count=None (coc-t-s đọc 11 khác coc-t-b); P6.7.1 troop_count=8 (kỳ vọng 8)
+  event_slots=(0,)

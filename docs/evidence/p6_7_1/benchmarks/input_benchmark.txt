@@ -1,0 +1,39 @@
+P6.7.1 INPUT BENCHMARK - MEmu thật index 2, 860x732, cửa sổ bị Command Code che (trừ ghi chú foreground cuối).
+Không chiếm chuột Windows, không dùng PyAutoGUI, không đổi cấu hình giả lập.
+
+Baseline P6.7 (từ docs/P6_7_AllTroops_Validation.md):
+  8 Dragon trong 1 batch: 2308.8 ms (~288.6 ms/quân, ~3.46 quân/s); MEMUC trung vị 12/trận;
+  Frame trung vị 1357/trận; OCR trung vị 99/trận; remaining 0 hoặc unreadable=1 ở trận 7/10.
+
+Đo live P6.7.1 lớp cũ A/B (một lệnh MEMUC chứa 8 lệnh Android input tap, gap 40ms) tại điểm nước trống (12,450):
+  legacy_input_tap x8 gap40: 2235.1 ms rc=0 -> 3.58 tap/s
+
+Phương án C - Win32 background message tới Render HWND (probe tại (12,450), không di chuyển con trỏ):
+  SendMessageTimeoutW WM_LBUTTONDOWN+UP (5 mẫu): median 1.89 ms/cú chạm (2.56, 3.40, 1.64, 1.89, 1.72).
+  Verify qua dumpsys input: mỗi cú chạm tạo 2 MotionEvent trong RecentQueue; cursor/foreground giữ nguyên.
+  Không chọn làm backend production: phụ thuộc Windows message pump/Qt window state (backend cũ đã bị thay thế),
+  chưa xác minh được hành vi khi thu nhỏ/occlusion sâu; guest evdev đã đạt mục tiêu và cô lập khỏi desktop.
+
+Phương án D - evdev qua một lệnh MEMUC guest (TAP_HOLD=20ms; đo 2026-12-18):
+  First click (gồm discovery getevent -pl, 2 lệnh MEMUC): 761.99 ms
+  Single click cached (3 mẫu): [196.78, 173.49, 195.83] ms, median 195.83 ms
+  Batch (mỗi dòng: kích thước, gap, ms từng mẫu, tap/s, MEMUC/lệnh):
+    batch4_gap20: [367.66, 346.05] ms | [10.88, 11.56] tap/s | MEMUC=[1, 1]
+    batch8_gap20: [594.38, 625.82] ms | [13.46, 12.78] tap/s | MEMUC=[1, 1]
+    batch12_gap20: [874.83, 860.84] ms | [13.72, 13.94] tap/s | MEMUC=[1, 1]
+    batch16_gap20: [1107.67, 1111.3] ms | [14.44, 14.4] tap/s | MEMUC=[1, 1]
+    batch8_gap0: [433.59, 463.47] ms | [18.45, 17.26] tap/s | MEMUC=[1, 1]
+    batch8_gap40: [746.29, 741.1] ms | [10.72, 10.79] tap/s | MEMUC=[1, 1]
+    batch8_gap60: [899.94, 893.37] ms | [8.89, 8.95] tap/s | MEMUC=[1, 1]
+  Hủy batch (GuestInput._guest drain=True, trả InterruptedError completed=True khi lệnh xong):
+    cancel_8_gap20: total=613.45 ms, request->return=554.46 ms, outcome=interrupted completed=True, MEMUC=1
+    cancel_16_gap60: total=1739.73 ms, request->return=1655.43 ms, outcome=interrupted completed=True, MEMUC=1
+    cancel_before: total=1.72 ms, request->return=0.0 ms, outcome=interrupted completed=None, MEMUC=0
+  Kiểm tra sau mỗi batch: state giữ HOME, mouse capture không có, cursor & foreground Windows không đổi.
+  env_end: cursor_same=True, fg_same=True, memuc_total=21
+  dumpsys input TouchStates sau đợt đo: <no displays touched> (không tồn đọng nhấn giữ).
+
+Kết luận đo được (không phải kiểm thử trận thật vì chưa có ngân sách trận P6.7.1):
+  Batch 8 tap gap 20ms: median ~610.1 ms (~13.1 tap/s),
+  cải thiện ~3.8x so với baseline 2308.8 ms (3.46 tap/s).
+  Batch 16 tap gap 20ms đạt ~14.4 tap/s nhưng tăng độ trễ hủy; chọn mặc định 8 tap/20 ms.

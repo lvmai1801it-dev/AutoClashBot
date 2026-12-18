@@ -54,10 +54,11 @@ class Screen:
     from vision.army import (classify, _threshold, hero_health, _portrait_hit, _portrait, _unit_name,
                              _unit_art, select_position, empty_slot, deck, deployed_portrait,
                              remaining_cards, known, reward_target, event_slots, selected,
-                             _zero_badge, troop_count, remaining)
+                             _zero_badge, find_slot, quantity_roi, troop_count, remaining)
     from vision.deployment import resource_hits, drop_points
     from vision.evidence import (evidence, _save_crop, save_reward_stall, save_army_sample,
-                                 resource_evidence, scout_evidence, mask_evidence, map_evidence)
+                                 resource_evidence, scout_evidence, mask_evidence, map_evidence,
+                                 field_evidence, plan_evidence, positions_evidence, ocr_failure_evidence)
     from vision.resources import (builder_status, home_resources, _resource_number, storage_popups,
                                   storage_capacity, enemy_loot_rois, resources)
     from vision.scout import camera_stamp, scout_buttons, scout_next_cost_is_gold, scout_clear

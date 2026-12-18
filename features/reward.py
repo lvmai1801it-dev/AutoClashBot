@@ -1,9 +1,18 @@
 """Xử lý popup thưởng và xác nhận lính sự kiện trước khi tiếp tục triển khai."""
 import logging
+from time import perf_counter_ns
 
 log = logging.getLogger("coc.ATTACK")
 ARMY_BAR = (0, 619, 860, 727)
 CHEST_STATES = {"CHEST_TAP", "CHEST_CONTINUE"}
+
+
+def _close_event_wait(battle):
+    """Cộng thời gian chờ popup/quân sự kiện vào event_wait_ms khi đã có kết quả."""
+    start = battle.metrics.get("event_wait_start_ns")
+    if start is not None:
+        battle.metrics["event_wait_ms"] += (perf_counter_ns() - start) / 1e6
+        battle.metrics["event_wait_start_ns"] = None
 
 
 def handle_chest(battle, state, frame, cancelled):
@@ -34,6 +43,9 @@ def handle_reward(battle, state, frame, tick, cancelled):
     """Trả True nếu frame thuộc popup thưởng hoặc chuyển cảnh; chỉ bấm lựa chọn đã xác minh."""
     if state == "POPUP":
         battle.selected_card = None
+        if battle.active and battle.vision.popup == "reward":
+            if battle.metrics.get("event_wait_start_ns") is None:
+                battle.metrics["event_wait_start_ns"] = perf_counter_ns()
         if battle.active and battle.vision.popup == "reward" and (
                 battle.deck is not None or battle.troop_group is not None):
             if battle.pending and battle.pending.name in ("Chọn ô quân", "Thả quân"):
@@ -42,9 +54,13 @@ def handle_reward(battle, state, frame, tick, cancelled):
                 battle.pending = None
             if battle.troop_group:
                 group = battle.troop_group
-                for index in getattr(group, "last_indices", ()):
-                    if 0 <= index < len(battle.plan_entries) and battle.plan_entries[index]["status"] == "sent":
-                        battle.plan_entries[index]["status"] = "uncertain"
+                if group.unverified_batch:
+                    for index in getattr(group, "last_indices", ()):
+                        if (0 <= index < len(battle.plan_entries)
+                                and battle.plan_entries[index]["status"] == "sent"):
+                            battle.plan_entries[index]["status"] = "uncertain"
+                    battle.metrics["uncertain_taps"] += group.unverified_batch
+                    group.unverified_batch = 0
                 battle.unresolved_cards.add(group.card[1:])
                 if group.sent:
                     log.info("[BATCH] Popup interrupted %s after %d sends; stop next batches and rescan bar.",
@@ -57,6 +73,7 @@ def handle_reward(battle, state, frame, tick, cancelled):
             battle.prepared = False
             battle.deck_probe = None
             battle.prepare_since = None
+            battle.count_unread_since = None
             battle.card = 0
             battle.verified_hero_slots.clear()  # A reward can shift every slot.
             battle.army_scanned = False
@@ -120,6 +137,8 @@ def handle_reward(battle, state, frame, tick, cancelled):
         if battle.reward_troop and battle.active:
             battle.event_reward = (battle.reward_troop, tick + 8, None)
             battle.unresolved_cards.add(("troops", battle.reward_troop))
+        else:
+            _close_event_wait(battle)
         battle.reward_troop = None
         log.info("Popup thưởng đã đóng.")
         return True
@@ -133,6 +152,7 @@ def _reset_bar_for_rescan(battle):
     battle.prepared = False
     battle.deck_probe = None
     battle.prepare_since = None
+    battle.count_unread_since = None
     battle.card = 0
     battle.selected_card = None
     battle.army_scanned = False
@@ -155,6 +175,7 @@ def confirm_event_troop(battle, frame):
         battle.event_spec = (name, observed[0], count)
         battle.event_reward = None
         _reset_bar_for_rescan(battle)
+        _close_event_wait(battle)
         log.info("Đã xác minh lính sự kiện %s ở ô %d x%d sau popup; quét lại thanh quân.",
                  name, observed[0] + 1, count)
     elif battle.clock() >= deadline:
@@ -162,6 +183,7 @@ def confirm_event_troop(battle, frame):
         battle.event_reward = None
         battle.unresolved_cards.add(("troops", name))
         _reset_bar_for_rescan(battle)
+        _close_event_wait(battle)
         battle.vision.evidence(battle.started, "10_army_remaining", ARMY_BAR)
         log.warning("Event grant unresolved: %s candidate slots=%s count=%s", name, slots, count)
     else:

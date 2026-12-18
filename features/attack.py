@@ -11,7 +11,6 @@ from features.deploy import deploy, skip_card
 from features.search import search_step
 from features.reward import ARMY_BAR, CHEST_STATES, handle_chest, handle_reward
 from features.troop_batch import BATCH_SIZE, TAP_GAP_MS
-from vision.evidence import plan_layers
 
 log = logging.getLogger("coc.ATTACK")
 BATTLE_HUD = (0, 532, 860, 727)
@@ -32,7 +31,6 @@ class Pending:
     sent_ns: int
     timeout: float
     verified: Callable[[str], bool]
-    can_retry: Callable[[str], bool] | None = None
 
 class Attack:
     """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
@@ -44,13 +42,6 @@ class Attack:
         self.sides_mode = sides_mode if sides_mode in ("single", "two", "three", "all") else "single"
         self.batch_size = max(1, min(16, int(batch_size)))
         self.tap_gap_ms = max(0, min(100, int(tap_gap_ms)))
-        self.plan_entries, self.wave_meta, self.hero_drops, self.spell_drops = [], [], [], []
-        self.hero_anchor = self.event_spec = self.prepare_since = None
-        self.army_snapshot, self.snapshot_counts = [], {}
-        self.planned_waves, self.planned_indices = {}, {}
-        self.prepared = False
-        self.evidence_saved = set()
-        self.metrics = {}
         self.zoom_out, self.storage = zoom_out, storage
         self.search_only = search_only
         self.repeat_search = repeat_search and not search_only
@@ -161,39 +152,76 @@ class Attack:
         """Vẽ kế hoạch/tiến độ thả quân, hướng đi, điểm Hero/CC/phép/Rage theo trạng thái."""
         if getattr(self.vision, "evidence_dir", None) is None:
             return
-        geo = getattr(self.vision, "geometry", None)
-        marks, arrows, texts = plan_layers(self.plan_entries, self.wave_meta, self.hero_drops,
-                                           self.spell_drops, self.rage_used)
-        self.vision.map_evidence(self.started, name,
-                                 sides=geo.sides if geo is not None and hasattr(geo, "sides") else None,
-                                 marks=marks, arrows=arrows, texts=texts)
+        self.vision.plan_evidence(self.started, name, self.plan_entries, self.wave_meta,
+                                  self.hero_drops, self.spell_drops, self.rage_used)
+
+    def finish_initial_deploy(self):
+        """Chốt thời gian triển khai đội quân ban đầu, không tính thời gian chờ popup sự kiện."""
+        m = self.metrics
+        if m.get("initial_army_deploy_done_ns") is not None or m.get("first_tap_at") is None:
+            return
+        m["initial_army_deploy_done_ns"] = perf_counter_ns()
+        raw_ms = (m["initial_army_deploy_done_ns"] - m["first_tap_at"]) / 1e6
+        m["initial_army_deploy_ms"] = max(0.0, raw_ms - m.get("event_wait_ms", 0.0))
+
+    def maybe_initial_done(self):
+        """Chốt mốc đội quân ban đầu khi không còn ô quân thường nào chưa xử lý."""
+        if self.metrics.get("initial_army_deploy_done_ns") is not None:
+            return
+        rest = self.deck[self.card:] if self.deck else ()
+        if any(role == "troops" and not name.startswith("event_") for _, role, name in rest):
+            return
+        self.finish_initial_deploy()
 
     def _log_bench(self, frame_id):
-        """Ghi số liệu hiệu năng thực đo của trận: ONNX, chuẩn bị, batch, OCR, MEMUC, còn lại."""
+        """Ghi số liệu hiệu năng thực đo của trận theo từng nghiệp vụ và bộ đếm xác minh."""
         m = self.metrics
-        started = m.get("deploy_started_ns")
-        ended = m.get("deploy_done_ns") or perf_counter_ns()
-        deploy_s = (ended - started) / 1e9 if started else 0.0
-        verified_per_s = self.verified_troops / deploy_s if deploy_s > 0 else 0.0
-        memuc = None
+        now_ns = perf_counter_ns()
+        accept = m.get("opponent_accepted_at")
+
+        def since(key):
+            """Đổi mốc thời gian nano giây thành ms kể từ lúc đối thủ được chấp nhận."""
+            stamp = m.get(key)
+            return (stamp - accept) / 1e6 if accept is not None and stamp is not None else None
+
+        def text(value, digits=2):
+            """Định dạng số đo; giữ N/A khi chưa quan sát thay vì biến thành số 0."""
+            return "N/A" if value is None else f"{value:.{digits}f}"
+
+        first_drop = (m["first_tap_at"] - accept) / 1e6 if accept is not None and m.get("first_tap_at") else None
+        initial_ms = m.get("initial_army_deploy_ms") if m.get("initial_army_deploy_done_ns") is not None else None
+        initial_troops = m.get("verified_initial_troops", 0)
+        initial_speed = initial_troops / (initial_ms / 1000) if initial_ms else (0.0 if initial_ms == 0 else None)
+        battle_total = (now_ns - accept) / 1e6 if accept is not None else None
+        m["battle_total_ms"] = battle_total or 0.0
         calls = getattr(self.controller, "memuc_calls", None) if self.controller else None
-        if isinstance(calls, int) and isinstance(m.get("memuc_start"), int):
-            memuc = calls - m["memuc_start"]
+        memuc = calls - m["memuc_start"] if isinstance(calls, int) and isinstance(m.get("memuc_start"), int) else None
         ocr_end = getattr(self.vision, "ocr_calls", None)
         ocr = (ocr_end - m["ocr_start"] if isinstance(ocr_end, int)
                and isinstance(m.get("ocr_start"), int) else None)
-        remaining = m.get("final_remaining")
-        if remaining is None and m.get("remaining_unreadable"):
-            remaining = f"unreadable={m['remaining_unreadable']}"
-        log.info("[BENCH] battle=%d frame=%d deploy_s=%.3f onnx_ms=%.2f geom_ms=%.2f prepare_ms=%.2f "
-                 "planning_ms=%.2f selection_ms=%.2f batch_exec_ms=%.2f verify_ocr_ms=%.2f "
-                 "verified_troops=%d verified_per_s=%.2f batches=%d waves=%d taps_sent=%d "
-                 "memuc_processes=%s screenshots=%d ocr_calls=%s remaining=%s reward_interrupts=%d",
-                 self.started, frame_id, deploy_s, m["onnx_ms"], m["geometry_total_ms"],
-                 m["prepare_ms"], m["planning_ms"], m["selection_ms"], m["batch_exec_ms"],
-                 m["verify_ocr_ms"], self.verified_troops, verified_per_s, m["batches"], m["waves"],
-                 m["taps_sent"], "N/A" if memuc is None else memuc, m["frames"],
-                 "N/A" if ocr is None else ocr, "N/A" if remaining is None else remaining,
+        remaining = m.get("remaining_troops")
+        log.info("[BENCH] battle=%d frame=%d opponent_accepted_at=%s camera_ready_ms=%s "
+                 "army_ready_ms=%s first_tap_ms=%s battle_started_ms=%s first_drop_ms=%s "
+                 "onnx_ms=%.2f geometry_ms=%.2f prepare_ms=%.2f planning_ms=%.2f "
+                 "selection_ms=%.2f batch_exec_ms=%.2f verify_ms=%.2f event_wait_ms=%.2f "
+                 "event_deploy_ms=%.2f hero_deploy_ms=%.2f spell_deploy_ms=%.2f "
+                 "special_deploy_ms=%.2f final_scan_ms=%.2f initial_army_deploy_ms=%s "
+                 "battle_total_ms=%s verified_troops=%d verified_initial_troops=%d "
+                 "initial_troops_per_s=%s requested_taps=%d confirmed_command_taps=%d "
+                 "uncertain_taps=%d batch_count=%d memuc_processes=%s frame_count=%d "
+                 "ocr_calls=%s remaining_troops=%s unreadable_slots=%d reward_interrupts=%d",
+                 self.started, frame_id, "N/A" if accept is None else accept,
+                 text(since("camera_ready_at")), text(since("army_ready_at")),
+                 text(since("first_tap_at")), text(since("battle_started_at")),
+                 text(first_drop), m["onnx_ms"], m["geometry_ms"], m["prepare_ms"],
+                 m["planning_ms"], m["selection_ms"], m["batch_exec_ms"], m["verify_ms"],
+                 m["event_wait_ms"], m["event_deploy_ms"], m["hero_deploy_ms"],
+                 m["spell_deploy_ms"], m["special_deploy_ms"], m["final_scan_ms"],
+                 text(initial_ms), text(battle_total), self.verified_troops, initial_troops,
+                 text(initial_speed), m["requested_taps"], m["confirmed_command_taps"],
+                 m["uncertain_taps"], m["batch_count"], "N/A" if memuc is None else memuc,
+                 m["frame_count"], "N/A" if ocr is None else ocr,
+                 "N/A" if remaining is None else remaining, m["unreadable_slots"],
                  m["reward_interrupts"])
 
     def log_summary(self):
@@ -214,11 +242,14 @@ class Attack:
         return fallback
 
     def fresh(self):
-        # Resume: giữ trận và thao tác đang đợi xác minh, nhưng bỏ dữ liệu vùng thả cũ.
-        """Bỏ mẫu OCR/nhận diện tạm khi tiếp tục, giữ trận và lệnh đang chờ kiểm chứng."""
+        """Bỏ mẫu OCR/nhận diện tạm khi tiếp tục; giữ batch đã gửi để xác minh lại, không phát lại."""
         if self.troop_group:
-            self.troop_group.interrupted = True
-            self.troop_group.probe = None
+            group = self.troop_group
+            group.probe = group.unreadable_since = None
+            if group.status in ("sending", "verifying"):
+                group.status = "sent"
+            if group.status == "sent":
+                group.verify_at = 0.0
         self.points = self.deck_probe = self.selected_card = None
         self.count_unread_since = self.loot_probe = self.loot_since = None
         self.rechecked_zone = False
@@ -241,19 +272,28 @@ class Attack:
         if self.screen == "HOME":
             self.home_admitted = False
 
-    def _send(self, frame, cancelled, xy, name, verified, timeout, *, can_retry=None):
+    def _send(self, frame, cancelled, xy, name, verified, timeout):
         # Ghi dấu trước I/O: timeout hoặc hủy có thể xảy ra sau khi DOWN đã đến.
         """Ghi thao tác đang chờ trước khi gửi; dùng frame và điều kiện đã truyền để xác minh sau."""
-        self.pending = Pending(name, frame.id, self.clock(), perf_counter_ns(), timeout, verified, can_retry)
-        self.controller.click(*xy, cancelled=cancelled)
+        self.pending = Pending(name, frame.id, self.clock(), perf_counter_ns(), timeout, verified)
+        try:
+            self.controller.click(*xy, cancelled=cancelled)
+        except InterruptedError as error:
+            if getattr(error, "completed", False):
+                log.warning("%s completed before cancel; verify on resume.", name)
+                return False
+            self.pending = None
+            log.info("%s cancelled before input; no tap sent.", name)
+            return False
         log.info("%s | frame %d", name, frame.id)
+        return True
 
     def step(self, frame, cancelled=lambda:False):
         """Xử lý theo màn hình của frame mới; trả True khi đã đến lúc dừng phiên đánh."""
         if frame.id <= self.last_id:
             return False
         self.last_id = frame.id
-        self.metrics["frames"] += 1
+        self.metrics["frame_count"] += 1
         if self.hwnd is not None and frame.hwnd != self.hwnd:
             self.fresh()
             self.verified_hero_slots.clear()
@@ -340,6 +380,10 @@ class Attack:
             # Khi mọi ngưỡng bằng 0, không bắt buộc chạy OCR trước khi thả quân.
             if state == "OPPONENT_FOUND" and self.observe_opponent():
                 self.stats["accept"] += 1
+            if self.metrics["opponent_accepted_at"] is None:
+                self.metrics["opponent_accepted_at"] = perf_counter_ns()
+            if state == "IN_BATTLE" and self.metrics["battle_started_at"] is None:
+                self.metrics["battle_started_at"] = perf_counter_ns()
             if self.engaged_at is None:
                 self.engaged_at = tick
             deploy(self, state, frame, cancelled)
@@ -426,9 +470,9 @@ class Attack:
         self.troop_group = None
         self.card = self.drops = self.verified_troops = self.rescans = 0
         self.points = self.deck = self.deck_probe = self.selected_card = None
-        self.zoom_probe = self.retry_card = self.count_unread_since = None
+        self.zoom_probe = self.count_unread_since = None
         self.engaged_at = self.recovering_at = self.event_reward = None
-        self.retry_card = None
+        self.scout_drop_failed = False
         # Smart Farm ghi cả verdict OCR của đối thủ ngay cả khi không còn ngưỡng tối thiểu.
         self.loot_ok = not self.farm_targets and not any(self.effective_loot.values())
         self.loot_probe = self.loot_since = None
@@ -446,11 +490,19 @@ class Attack:
         self.prepared = False
         self.evidence_saved = set()
         self.metrics = {
-            "onnx_ms": 0.0, "geometry_total_ms": 0.0, "prepare_ms": 0.0, "planning_ms": 0.0,
-            "selection_ms": 0.0, "batch_exec_ms": 0.0, "verify_ocr_ms": 0.0,
-            "batches": 0, "waves": 0, "taps_sent": 0, "verified_batches": 0, "frames": 0,
-            "deploy_started_ns": None, "deploy_done_ns": None, "ocr_start": None, "memuc_start": None,
-            "final_remaining": None, "remaining_unreadable": 0, "reward_interrupts": 0,
+            "onnx_ms": 0.0, "geometry_ms": 0.0, "prepare_ms": 0.0, "planning_ms": 0.0,
+            "selection_ms": 0.0, "batch_exec_ms": 0.0, "verify_ms": 0.0,
+            "event_wait_ms": 0.0, "event_deploy_ms": 0.0, "hero_deploy_ms": 0.0,
+            "spell_deploy_ms": 0.0, "special_deploy_ms": 0.0, "final_scan_ms": 0.0,
+            "initial_army_deploy_ms": 0.0, "battle_total_ms": 0.0,
+            "opponent_accepted_at": None, "camera_ready_at": None, "army_ready_at": None,
+            "first_tap_at": None, "battle_started_at": None,
+            "initial_army_deploy_done_ns": None, "verified_initial_troops": 0,
+            "deploy_started_ns": None, "event_wait_start_ns": None,
+            "requested_taps": 0, "confirmed_command_taps": 0, "uncertain_taps": 0,
+            "batch_count": 0, "frame_count": 0, "remaining_troops": None,
+            "unreadable_slots": 0, "reward_interrupts": 0,
+            "ocr_start": None, "memuc_start": None,
         }
         self.selection_started = perf_counter_ns()
 
@@ -473,9 +525,6 @@ class Attack:
             if (card_action and state in ("OPPONENT_FOUND","IN_BATTLE","BATTLE_RESULT")
                     and (tick-p.sent_at > p.timeout or state == "BATTLE_RESULT")):
                 self.pending = None
-                if p.can_retry and p.can_retry(state):
-                    log.warning("Drop did not decrement on fresh frames; trying one other verified troop point.")
-                    return True
                 skip_card(self, f"{p.name}: not verified; no retry")
                 if state != "BATTLE_RESULT":
                     return True
@@ -522,11 +571,8 @@ class Attack:
         """Đợi màn hình trận thật sau chuyển cảnh và đánh dấu trận dở nếu chỉ thấy làng."""
         if self.engaged_at is not None and not self.chest_taps_sent:
             if state in ("UNKNOWN", "LOADING", "SEARCHING"):
-                if self.troop_group and not self.troop_group.interrupted:
-                    self.troop_group.interrupted = True
+                if self.troop_group:
                     self.troop_group.probe = None
-                if self.pending:
-                    self.pending.can_retry = None
                 if self.recovering_at is None and tick-self.since >= .75:
                     self.recovering_at = self.since
                     self.vision.evidence(self.started, f"recovery_before_{frame.id}", BATTLE_HUD)

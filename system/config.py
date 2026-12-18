@@ -46,7 +46,7 @@ GUI_DEFAULTS = {
     "min_elixir": 500000, "min_dark": 5000, "max_battles": 10,
     "model": "", "evidence_dir": "", "debug_log": False,
     "debug_image": False, "auto_restore": True, "memu_index": None, "repeat_search": False,
-    "sides": "single", "batch_size": 8, "tap_gap_ms": 40,
+    "sides": "single", "batch_size": 8, "tap_gap_ms": 20,
     "smart_farm_enabled": False, "ignore_reached_resources": True, "stop_when_targets_reached": True,
     **{f"farm_{key}_enabled": True for key in FARM_RESOURCES},
     **{f"farm_{key}_target": 100 for key in FARM_RESOURCES},
@@ -72,7 +72,7 @@ def validate_options(args, config):
     batch = getattr(args, "batch_size", 8)
     if type(batch) is not int or not 1 <= batch <= 16:
         raise ValueError("Batch tap phải là số nguyên từ 1 đến 16.")
-    gap = getattr(args, "tap_gap_ms", 40)
+    gap = getattr(args, "tap_gap_ms", 20)
     if type(gap) is not int or not 0 <= gap <= 100:
         raise ValueError("Khoảng cách tap phải là số nguyên từ 0 đến 100 ms.")
     search = args.attack or args.search_only
@@ -125,7 +125,7 @@ def gui_options(values, config):
         raise ValueError("Smart Farm cần ít nhất một tài nguyên.")
     opts = SimpleNamespace(
         sides=values.get("sides", "single"), batch_size=values.get("batch_size", 8),
-        tap_gap_ms=values.get("tap_gap_ms", 40),
+        tap_gap_ms=values.get("tap_gap_ms", 20),
         observe=False, storage=False, attack=mode != "search", search_only=mode == "search",
         max_battles=0 if mode == "storage" else int(values["max_battles"]),
         min_gold=int(values["min_gold"]), min_elixir=int(values["min_elixir"]),

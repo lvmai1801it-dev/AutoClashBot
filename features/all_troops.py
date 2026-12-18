@@ -43,14 +43,12 @@ SIDE_MODES = {"single": 1, "two": 2, "three": 3, "all": 4}
 
 @dataclass
 class TroopPlan:
-    """Kế hoạch một đợt (wave) của đúng một ô quân trên cạnh ONNX đã chọn."""
+    """Kế hoạch thả một ô quân trên cạnh ONNX đã chọn (Standard dùng một wave mỗi ô)."""
     card: tuple
     edges: tuple
     slots: int
     points: tuple
     direction: str
-    wave_number: int = 1
-    max_waves: int = 1
 
 
 def canonical(name):
@@ -103,11 +101,24 @@ def ordered(cards):
 
 
 def drop_sequence(points, count, reverse=False):
-    """Phủ đúng count tap lên các điểm đã chọn, chia đều và dồn phần dư, không vượt số thật."""
+    """Phân phối đúng count tap lên các điểm như MyBot DropOnPixel: dồn theo từng điểm, dư rải đều.
+
+    count >= số điểm: mỗi điểm nhận Floor(count/điểm), phần dư chọn theo bước offset của MyBot.
+    count < số điểm: chọn các điểm rải đều theo bước số điểm/count; một quân ưu tiên điểm giữa.
+    """
     if count <= 0 or not points:
         return ()
-    pts = list(reversed(points)) if reverse else list(points)
-    return tuple(pts[i % len(pts)] for i in range(count))
+    pts = tuple(reversed(points)) if reverse else tuple(points)
+    n = len(pts)
+    if count == 1:
+        return (pts[n // 2],)
+    if count >= n:
+        base, extra = divmod(count, n)
+        extra_at = {min(n - 1, floor(k * n / extra + 0.5)) for k in range(extra)}
+        return tuple(point for index, point in enumerate(pts)
+                     for _ in range(base + (index in extra_at)))
+    indices = [min(n - 1, floor(k * n / count + 0.5)) for k in range(count)]
+    return tuple(pts[index] for index in indices)
 
 
 def plan_wave(geometry, card, count, sides_mode="single", *, giant_count=None, avoid=()):
