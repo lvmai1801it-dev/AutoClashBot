@@ -76,7 +76,10 @@ class Runtime:
                       session=self.feature_session, repeat_search=getattr(args, "repeat_search", False),
                       total_search_limit=getattr(args, "total_search_limit", None),
                       ignore_reached=getattr(args, "ignore_reached_resources", True),
-                      stop_when_reached=getattr(args, "stop_when_targets_reached", True))
+                      stop_when_reached=getattr(args, "stop_when_targets_reached", True),
+                      sides_mode=getattr(args, "sides", "single"),
+                      batch_size=getattr(args, "batch_size", 8),
+                      tap_gap_ms=getattr(args, "tap_gap_ms", 40))
 
     def _restore(self, main):
         """Giữ hành động đang chờ xác minh nhưng cấm thử gửi lại sau restore."""

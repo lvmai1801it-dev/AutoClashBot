@@ -1,13 +1,34 @@
-"""Từ mask ONNX, chọn một mép triển khai và các điểm phép hợp lệ trên bản đồ."""
+"""Từ mask ONNX, dựng vùng hợp lệ/cấm, bốn cạnh TL/TR/BR/BL, điểm xa và điểm phép trên bản đồ."""
+from dataclasses import dataclass
 import logging
 from itertools import combinations
-from math import dist, hypot
+from math import dist, floor, hypot
 from time import perf_counter
 
 import cv2
 import numpy as np
 
+from vision.geometry import EDGE_AXIS, choose_edge, find_closer, segment_sides
+
 log = logging.getLogger("coc.SCREEN")
+FIELD = (0, 105, 860, 542)
+
+
+@dataclass
+class FieldGeometry:
+    """Dữ liệu hình học ONNX của một trận: mask, bốn cạnh, cạnh đã chọn và điểm phép."""
+    valid: np.ndarray
+    forbidden: np.ndarray
+    center: tuple[int, int]
+    sides: dict
+    further: dict
+    edge: str | None
+    points: list
+    collectors: list
+    near_points: list
+    spell_points: list
+    rage_points: list
+    timings: dict
 
 
 def choose_side(points, cx, cy, collectors):
@@ -28,8 +49,7 @@ def choose_side(points, cx, cy, collectors):
         return near, len(side)
 
     side = sorted(max(candidates, key=score))
-    size = min(len(side), 8)
-    return [side[round(i*(len(side)-1)/(size-1))] for i in range(size)]
+    return side
 
 
 def inner_points(safe, points, cx, cy):
@@ -74,8 +94,46 @@ def rage_line(safe, troop_points, cx, cy):
     return best
 
 
-def plan_deployment(zone, bgr, resource_hits):
-    """Chạy ONNX trên frame BGR, kiểm mask rồi trả các điểm quân, phép và Rage."""
+def _boundary_points(valid, base):
+    """Sinh thêm điểm sát đường biên vùng thả ONNX khi 48 tia quá thưa cho SlotsPerEdge."""
+    # valid cách base 14px (dilate 29); dải 39px chồng lên mép ngoài của vùng thả quanh làng.
+    adjacent = cv2.dilate(base.astype(np.uint8), np.ones((39, 39), np.uint8)) > 0
+    edge_mask = valid & adjacent
+    edge_mask[:162, :] = False
+    edge_mask[533:, :] = False
+    edge_mask[:, :88] = False
+    edge_mask[:, 808:] = False
+    ys, xs = np.nonzero(edge_mask)
+    points, cells = [], set()
+    for x, y in zip(xs.tolist(), ys.tolist()):
+        cell = (x // 12, y // 12)
+        if cell in cells:
+            continue
+        cells.add(cell)
+        points.append((x, y))
+    return points
+
+
+def _further_points(sides, valid, cx, cy, offset=26):
+    """Dời điểm biên ra xa làng một đoạn ngắn nhưng chỉ giữ tọa độ mask ONNX cho phép."""
+    out = {}
+    h, w = valid.shape
+    for edge, points in sides.items():
+        moved = []
+        for x, y in points:
+            dx, dy = x - cx, y - cy
+            length = hypot(dx, dy) or 1.
+            ux, uy = round(x + dx / length * offset), round(y + dy / length * offset)
+            if 88 <= ux < 808 and 162 <= uy < 533 and valid[uy, ux]:
+                moved.append((ux, uy))
+            elif 0 <= x < w and 0 <= y < h:
+                moved.append((x, y))
+        out[edge] = sorted(set(moved), key=lambda p: (p[EDGE_AXIS[edge]], p[1 - EDGE_AXIS[edge]]))
+    return out
+
+
+def analyze(zone, bgr, resource_hits):
+    """Chạy ONNX một lần cho frame trận: mask hợp lệ/cấm, bốn cạnh, điểm xa, phép và Rage."""
     start = perf_counter()
     image = bgr[:,:,::-1].astype(np.float32) / 255
     mean = np.array([.485,.456,.406], np.float32)
@@ -97,13 +155,15 @@ def plan_deployment(zone, bgr, resource_hits):
     bad[535:,:] = 1
     bad[:,:86] = 1
     bad[:,811:] = 1
+    valid = bad == 0
     morphed = perf_counter()
     n,_labels,stats,centres = cv2.connectedComponentsWithStats((cls==1).astype(np.uint8))
     if n < 2:
         raise RuntimeError("Không tìm được vùng cấm thả.")
     cx,cy = centres[1+int(stats[1:,cv2.CC_STAT_AREA].argmax())]
+    cx, cy = int(round(cx)), int(round(cy))
     component = perf_counter()
-    pts = []
+    rays, raw_cells = [], set()
     for a in np.linspace(0,2*np.pi,48,endpoint=False):
         dx,dy = np.cos(a),np.sin(a)
         crossed = False
@@ -113,24 +173,50 @@ def plan_deployment(zone, bgr, resource_hits):
                 break
             crossed = crossed or cls[y,x] == 1
             if crossed and not bad[y,x]:
-                if all((x-u)**2+(y-v)**2>18**2 for u,v in pts):
-                    pts.append((x,y))
+                cell = (x // 18, y // 18)
+                if cell not in raw_cells:
+                    raw_cells.add(cell)
+                    rays.append((x, y))
                 break
+    boundary = _boundary_points(valid, cls == 1)
+    points_all = rays + boundary
+    sides = segment_sides(points_all, cx, cy)
     candidates = perf_counter()
     stores = resource_hits(cls)
     matched = perf_counter()
-    points = choose_side(pts, cx, cy, stores)
-    sided = perf_counter()
+    edge = choose_edge(sides, stores)
+    points = sides[edge] if edge else []
+    further = _further_points(sides, valid, cx, cy)
     safe = cv2.erode((cls == 1).astype(np.uint8), np.ones((29,29),np.uint8))
     spells = inner_points(safe, points, cx, cy)
     rage = rage_line(safe, points, cx, cy)
+    near = []
+    for _, u, v, _ in stores:
+        pick = find_closer(points, (u, v), 1)
+        if pick and pick[0] not in near:
+            near.append(pick[0])
     done = perf_counter()
-    times = (start, started, inferred, argmax, morphed, component, candidates, matched, sided, done)
-    log.info("Planning ms prep=%.2f ONNX=%.2f argmax=%.2f mask=%.2f components=%.2f candidates=%.2f collectors=%.2f side=%.2f spell=%.2f total=%.2f",
+    times = (start, started, inferred, argmax, morphed, component, candidates, matched, done)
+    timings = {
+        "prep": times[1]-times[0], "onnx": times[2]-times[1], "argmax": times[3]-times[2],
+        "mask": times[4]-times[3], "components": times[5]-times[4],
+        "candidates": times[6]-times[5], "collectors": times[7]-times[6], "spell": times[8]-times[7],
+        "total": done-start,
+    }
+    log.info("Planning ms prep=%.2f ONNX=%.2f argmax=%.2f mask=%.2f components=%.2f candidates=%.2f collectors=%.2f spell=%.2f total=%.2f",
              *((b-a)*1000 for a,b in zip(times,times[1:])), (done-start)*1000)
-    log.info("Deployment collectors=%s troop_points=%s spell_points=%s rage_points=%s",
-             [(name,x,y) for _,x,y,name in stores], points, spells, rage)
-    return points, spells, rage
+    log.info("Deployment edge=%s edges=%s collectors=%s troop_points=%s spell_points=%d rage_points=%d",
+             edge, {k: len(v) for k, v in sides.items()},
+             [(name,x,y) for _,x,y,name in stores], points[:12], len(spells), len(rage))
+    return FieldGeometry(valid=valid, forbidden=~valid, center=(cx, cy), sides=sides,
+                         further=further, edge=edge, points=points, collectors=stores,
+                         near_points=near, spell_points=spells, rage_points=rage, timings=timings)
+
+
+def plan_deployment(zone, bgr, resource_hits):
+    """Chạy ONNX trên frame BGR, kiểm mask rồi trả các điểm quân, phép và Rage."""
+    geo = analyze(zone, bgr, resource_hits)
+    return geo.points, geo.spell_points, geo.rage_points
 
 
 def spread_spell_point(points, placed):
@@ -166,8 +252,10 @@ def resource_hits(screen, cls):
     return [a for a in kept if any(25**2<(a[1]-b[1])**2+(a[2]-b[2])**2<180**2 for b in kept)]
 
 def drop_points(screen):
-    """Dùng frame và ONNX để lập điểm thả quân, giữ riêng các điểm phép thường và Rage."""
+    """Dùng frame và ONNX để dựng hình học thả quân, giữ điểm phép thường và Rage."""
     if screen.zone is None:
         raise RuntimeError("Thiếu deploy_zone.onnx; không suy đoán tọa độ thả quân.")
-    points, screen.spell_points, screen.rage_points = plan_deployment(screen.zone, screen.bgr, screen.resource_hits)
-    return points
+    screen.geometry = analyze(screen.zone, screen.bgr, screen.resource_hits)
+    screen.spell_points = screen.geometry.spell_points
+    screen.rage_points = screen.geometry.rage_points
+    return screen.geometry.points

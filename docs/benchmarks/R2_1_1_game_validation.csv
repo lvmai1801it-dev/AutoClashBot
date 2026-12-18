@@ -1,0 +1,4 @@
+test_id,row,timestamp_utc,end_utc,elapsed_s,instance_index,pid,render_hwnd,main_hwnd,foreground,visible_probe_count,total_probe_count,overlay_active,marker_detected_on_desktop,marker_detected_in_capture,home_match,valid_condition,observation_count,attempts,valid,invalid,failed,changed,duplicate,actual_fps,changed_fps,max_frame_interval_ms,max_duplicate_duration_ms,mean_ms,p50_ms,p95_ms,p99_ms,absolute_max_ms,cpu_core_pct,cpu_host_pct,private_memory_bytes,gdi_handles,gdi_end,status
+G01,summary,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,BLOCKED
+G02,summary,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,BLOCKED
+G03,summary,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,BLOCKED

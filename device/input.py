@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 import ctypes as ct
 from ctypes import wintypes as w
+import logging
 import re
 import subprocess
 from tempfile import TemporaryFile
@@ -9,6 +10,8 @@ from time import perf_counter
 
 from device.window import GAME_SIZE
 from system.clock import sleep
+
+log = logging.getLogger("coc.INPUT")
 
 DOWN, UP, MOVE = 0x0201, 0x0202, 0x0200
 CLICK_MS = 40
@@ -138,9 +141,10 @@ class GuestInput:
     """Gửi lệnh chạm trong Android qua MEMUC, không gửi thông điệp chuột Windows."""
 
     def __init__(self, device, is_running):
-        """Gắn Device, tạo bộ nhớ liên kết thiết bị cảm ứng và khai báo API kiểm tra chuột."""
+        """Gắn Device, tạo bộ nhớ liên kết thiết bị cảm ứng và đếm lệnh MEMUC."""
         self._device, self._is_running = device, is_running
         self._touch_binding = self._touch = None
+        self.memuc_calls = 0
         user32 = ct.WinDLL("user32", use_last_error=True)
         self._thread = user32.GetWindowThreadProcessId
         self._thread.argtypes = (w.HWND, ct.POINTER(w.DWORD))
@@ -164,6 +168,24 @@ class GuestInput:
         self._guest(f"input tap {x} {y}", cancelled)
         return True
 
+    def click_batch(self, points, gap_ms=40, *, cancelled=None):
+        """Gửi nhiều tap trong một lệnh MEMUC, giới hạn 16 tap và kiểm tra hủy khi đang chạy."""
+        points = [_point(x, y) for x, y in points]
+        if not points:
+            return True
+        if len(points) > 16:
+            raise ValueError("Batch tap tối đa 16 điểm để giữ stop latency hữu hạn.")
+        if type(gap_ms) is not int or not 0 <= gap_ms <= 100:
+            raise ValueError("Khoảng cách tap phải là số nguyên 0–100 ms.")
+        parts = []
+        for index, (x, y) in enumerate(points):
+            if index and gap_ms:
+                parts.append(f"sleep {gap_ms / 1000:.3f}")
+            parts.append(f"input tap {x} {y}")
+        timeout = max(4., 2. + len(points) * (.45 + gap_ms / 1000))
+        self._guest(" && ".join(parts), cancelled, timeout=timeout, drain=True)
+        return True
+
     def zoom_out(self, *, cancelled=None):
         """Thu nhỏ bản đồ bằng chụm hai điểm; dò lại thiết bị nếu instance hoặc HWND thay đổi."""
         current = self._device.check()
@@ -178,7 +200,7 @@ class GuestInput:
             self._touch_binding = None
             raise
 
-    def _guest(self, command, cancelled, *, output=False):
+    def _guest(self, command, cancelled, *, output=False, timeout=4., drain=False):
         """Chạy lệnh MEMUC cho đúng instance đã ghim; kiểm tra hủy, chuột và giới hạn thời gian."""
         device = self._device
 
@@ -199,22 +221,36 @@ class GuestInput:
             raise RuntimeError("Guest input requires the pinned 860x732 render.")
         self._check_capture(current.render)
         guard()
-        deadline = perf_counter() + 4
+        deadline = perf_counter() + timeout
+        self.memuc_calls += 1
         with (TemporaryFile() if output else nullcontext()) as result, subprocess.Popen(
             [str(device.memuc), "execcmd", "-i", str(instance.index), command],
             cwd=device.memuc.parent, creationflags=subprocess.CREATE_NO_WINDOW,
             stdin=subprocess.DEVNULL, stdout=result if output else subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         ) as child:
+            cancel = None
             try:
                 while True:
-                    guard()
+                    if cancel is None:
+                        try:
+                            guard()
+                        except (InterruptedError, KeyboardInterrupt) as error:
+                            if not drain:
+                                raise
+                            # Killing MEMUC does not cancel an Android shell already running.
+                            # Acknowledge Pause/Stop only after the bounded batch returns.
+                            cancel = error
+                            log.info("Waiting for the active MEMUC batch before stopping.")
                     device.windows.require_visible(current.main)
                     self._check_capture(current.render)
                     status = child.poll()
                     if status is not None:
                         if status:
                             raise RuntimeError(f"MEMUC guest command exited {status}; no retry.")
+                        if cancel is not None:
+                            log.info("Active MEMUC batch finished; no next batch sent.")
+                            raise cancel
                         if output:
                             result.seek(0)
                             return result.read().decode(errors="replace")

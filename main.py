@@ -29,6 +29,10 @@ def parse_cli(argv):
     parser.add_argument("--min-elixir", type=int, default=50000)
     parser.add_argument("--min-dark", type=int, default=0)
     parser.add_argument("--loot-mode", choices=("and", "or"), default="and")
+    parser.add_argument("--sides", choices=("single", "two", "three", "all"), default="single",
+                        help="Số cạnh thả AllTroops; mặc định một cạnh (Single Side)")
+    parser.add_argument("--batch-size", type=int, default=8, help="Số tap tối đa mỗi batch MEMUC (1-16)")
+    parser.add_argument("--tap-gap-ms", type=int, default=40, help="Khoảng cách giữa các tap trong batch (0-100ms)")
     args = parser.parse_args(argv)
     try:
         config = Config.from_env()

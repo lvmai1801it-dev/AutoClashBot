@@ -19,6 +19,15 @@ IMGXML_CARDS = (
     ("heroes","queen","Queen_100_91.png"),
     ("heroes","rc","Champion_100_92.png"),
     ("troops","event_ice_wizard","IceWiz_100_92.png"),
+    ("cc","clan_castle","Castle_100_97.png"),
+    ("siege","wall_wrecker","WallW_100_92.png"),
+    ("siege","battle_blimp","BattleB_100_91.png"),
+    ("siege","stone_slammer","StoneS_100_89.png"),
+    ("siege","siege_barracks","SiegeB_100_90.png"),
+    ("siege","log_launcher","LogL_100_93.png"),
+    ("siege","flame_flinger","FlameF_100_91.png"),
+    ("siege","battle_drill","BattleD_100_92.png"),
+    ("siege","troop_launcher","TroopL_100_92.png"),
 )
 
 # Mỗi template là một crop UI, không chứa tên, số tài nguyên hay ảnh làng.
@@ -42,25 +51,27 @@ class Screen:
     """Một chủ sở hữu frame, template và OCR; các nhóm nhận diện dùng chung dữ liệu đó."""
 
     # Gắn các hàm theo nhóm nghiệp vụ để giữ API Screen, không tạo instance hoặc bản sao ảnh mới.
-    from vision.army import (hero_health, _portrait_hit, _portrait, _unit_name, _unit_art,
-                             select_position, empty_slot, deck, deployed_portrait, remaining_cards,
-                             known, reward_target, event_slots, selected, _zero_badge, troop_count, remaining)
+    from vision.army import (classify, _threshold, hero_health, _portrait_hit, _portrait, _unit_name,
+                             _unit_art, select_position, empty_slot, deck, deployed_portrait,
+                             remaining_cards, known, reward_target, event_slots, selected,
+                             _zero_badge, troop_count, remaining)
     from vision.deployment import resource_hits, drop_points
     from vision.evidence import (evidence, _save_crop, save_reward_stall, save_army_sample,
-                                 resource_evidence, scout_evidence)
+                                 resource_evidence, scout_evidence, mask_evidence, map_evidence)
     from vision.resources import (builder_status, home_resources, _resource_number, storage_popups,
                                   storage_capacity, enemy_loot_rois, resources)
     from vision.scout import camera_stamp, scout_buttons, scout_next_cost_is_gold, scout_clear
 
     _unit_name = staticmethod(_unit_name)
+    _threshold = staticmethod(_threshold)
     _save_crop = staticmethod(_save_crop)
 
     def __init__(self, zone=None):
         """Nạp mẫu UI, chân dung, profile OCR và bộ dự đoán vùng thả nếu có."""
-        def load(path):
+        def load(path, min_std=7):
             """Đọc mẫu xám từ file ảnh; từ chối mẫu không đọc được hoặc gần như đồng màu."""
             t = cv2.imread(str(path),cv2.IMREAD_GRAYSCALE)
-            if t is None or t.std() < 7:
+            if t is None or t.std() < min_std:
                 raise RuntimeError(f"Template không hợp lệ: {path.name}")
             return t
         self.templates = {p.stem:load(p) for cat in ("ui","popups") for p in (ASSETS/cat).glob("*.png")}
@@ -69,13 +80,16 @@ class Screen:
         self.catalog = {(cat,p.stem):load(p) for cat in ("troops","heroes","spells") for p in (ASSETS/cat).glob("*.png")}
         for role,name,file in IMGXML_CARDS:
             if (path := IMGXML_BAR / file).is_file():
-                self.catalog[role,name+"__imgxml"] = load(path)
+                self.catalog[role,name+"__imgxml"] = load(path, 4 if role == "cc" else 7)
             elif zone is not None:
                 log.warning("Missing optional ImgXML portrait: %s; using tracked portrait fallback.", file)
 
         self.collector_patterns = []
         self.spell_points = []
         self.rage_points = []
+        self.geometry = None
+        self.ocr_calls = 0
+        self.evidence_images = 0
         self.zone = None
         if zone is not None:
             for path in (ASSETS / "collectors").glob("*.png"):
@@ -199,4 +213,5 @@ class Screen:
         x1,y1,x2,y2 = box
         if self.bgr is None or not (0 <= x1 < x2 <= 860 and 0 <= y1 < y2 <= 732):
             return ""
+        self.ocr_calls += 1
         return self.ocr.read(self.bgr[y1:y2,x1:x2], profile, remove_space=True)

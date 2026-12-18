@@ -34,21 +34,37 @@ def handle_reward(battle, state, frame, tick, cancelled):
     """Trả True nếu frame thuộc popup thưởng hoặc chuyển cảnh; chỉ bấm lựa chọn đã xác minh."""
     if state == "POPUP":
         battle.selected_card = None
-        if battle.active and battle.deck is not None and battle.vision.popup == "reward":
+        if battle.active and battle.vision.popup == "reward" and (
+                battle.deck is not None or battle.troop_group is not None):
             if battle.pending and battle.pending.name in ("Chọn ô quân", "Thả quân"):
-                if battle.pending.name == "Thả quân" and battle.card < len(battle.deck):
+                if battle.pending.name == "Thả quân" and battle.deck and battle.card < len(battle.deck):
                     battle.unresolved_cards.add(battle.deck[battle.card][1:])
                 battle.pending = None
-            # Thanh quân có thể dịch sau popup; giữ tên, không giữ slot hay gửi lại nhóm.
-            battle.unresolved_cards.update(card[1:] for card in battle.deck[battle.card:])
-            if battle.troop_group and battle.troop_group.sent:
-                log.info("[BATCH] Popup interrupted %s after %d sends; recheck new bar.",
-                         battle.troop_group.card[2], battle.troop_group.sent)
-            battle.troop_group = None
-            battle.card = len(battle.deck)
+            if battle.troop_group:
+                group = battle.troop_group
+                for index in getattr(group, "last_indices", ()):
+                    if 0 <= index < len(battle.plan_entries) and battle.plan_entries[index]["status"] == "sent":
+                        battle.plan_entries[index]["status"] = "uncertain"
+                battle.unresolved_cards.add(group.card[1:])
+                if group.sent:
+                    log.info("[BATCH] Popup interrupted %s after %d sends; stop next batches and rescan bar.",
+                             group.card[2], group.sent)
+                battle.troop_group = None
+            if battle.deck:
+                # Thanh quân có thể dịch sau popup; bỏ slot cũ và quét lại trạng thái thực tế.
+                battle.unresolved_cards.update(card[1:] for card in battle.deck[battle.card:])
+            battle.deck = None
+            battle.prepared = False
+            battle.deck_probe = None
+            battle.prepare_since = None
+            battle.card = 0
             battle.verified_hero_slots.clear()  # A reward can shift every slot.
             battle.army_scanned = False
-            battle.deck_probe = None
+            battle.planned_waves = {}
+            battle.planned_indices = {}
+            battle.snapshot_counts = {}
+            battle.event_spec = None
+            battle.metrics["reward_interrupts"] += 1
         if battle.vision.popup not in ("reward","reward_end"):
             raise RuntimeError("Mất kết nối hoặc cần tải lại; dừng an toàn, không tự đăng nhập.")
         battle.popup_absent=0
@@ -111,25 +127,42 @@ def handle_reward(battle, state, frame, tick, cancelled):
     return False
 
 
+def _reset_bar_for_rescan(battle):
+    """Bỏ deck/slot cũ sau popup để PrepareAttack đọc lại thanh quân thực tế."""
+    battle.deck = None
+    battle.prepared = False
+    battle.deck_probe = None
+    battle.prepare_since = None
+    battle.card = 0
+    battle.selected_card = None
+    battle.army_scanned = False
+    battle.rescans = 0
+    battle.planned_waves = {}
+    battle.planned_indices = {}
+    battle.snapshot_counts = {}
+    battle.verified_hero_slots.clear()
+
+
 def confirm_event_troop(battle, frame):
-    """Ghim quân sự kiện xuất hiện ổn định để kiểm chứng về 0; đánh dấu dở nếu hết thời hạn."""
+    """Ghim quân sự kiện xuất hiện ổn định rồi quét lại toàn bar để tiếp tục từ trạng thái thực."""
     name, deadline, previous = battle.event_reward
     slots = battle.vision.event_slots(name)
     count = battle.vision.troop_count(slots[0]) if len(slots) == 1 else None
     observed = (slots[0], count) if count is not None and count > 0 else None
     if observed is not None and observed == previous:
-        battle.vision.evidence(battle.started, f"event_grant_{frame.id}", ARMY_BAR)
-        battle.deck = [(observed[0], "troops", name)]
-        battle.card = 0
-        battle.deck_probe = None
-        battle.army_scanned = False
-        battle.rescans = 0
+        battle.vision.evidence(battle.started, "10_army_remaining", ARMY_BAR,
+                               labels=[(observed[0], f"event {name} x{count}")])
+        battle.event_spec = (name, observed[0], count)
         battle.event_reward = None
-        log.info("Đã xác minh lính sự kiện %s ở ô %d x%d sau popup.", name, observed[0]+1, count)
+        _reset_bar_for_rescan(battle)
+        log.info("Đã xác minh lính sự kiện %s ở ô %d x%d sau popup; quét lại thanh quân.",
+                 name, observed[0] + 1, count)
     elif battle.clock() >= deadline:
         battle.event_issue = battle.degraded = True
         battle.event_reward = None
-        battle.vision.evidence(battle.started, f"event_unresolved_{frame.id}", ARMY_BAR)
+        battle.unresolved_cards.add(("troops", name))
+        _reset_bar_for_rescan(battle)
+        battle.vision.evidence(battle.started, "10_army_remaining", ARMY_BAR)
         log.warning("Event grant unresolved: %s candidate slots=%s count=%s", name, slots, count)
     else:
         battle.event_reward = (name, deadline, observed)

@@ -7,6 +7,25 @@ import numpy as np
 
 log = logging.getLogger("coc.SCREEN")
 CARD_X = (64, 143, 218, 287, 365, 437, 508, 580, 650, 726, 797)
+ROLE_ORDER = ("troops", "heroes", "cc", "siege", "spells", "unknown")
+
+
+def classify(role, name):
+    """Phân loại thẻ quân chuẩn bị thành Regular/Event/Hero/CC/Siege/Spell/Unknown."""
+    if role == "troops":
+        return "Event" if name.startswith("event_") else "Regular"
+    return {"heroes": "Hero", "cc": "CC", "siege": "Siege", "spells": "Spell"}.get(role, "Unknown")
+
+
+def _threshold(role, stem):
+    """Ngưỡng khớp chân dung theo loại mẫu; CC chỉ nhận mẫu rất rõ để tránh nhầm phép."""
+    if role == "cc":
+        return .93
+    if role == "heroes" and stem.endswith("__imgxml"):
+        # Sau khi thả, thẻ tướng bị đổi chỗ do thẻ thưởng chèn vào và có vạch máu;
+        # mẫu imgxml chỉ còn ~0.79-0.80 thay vì >=0.84.
+        return .78
+    return .84 if stem.endswith("__imgxml") else .72
 
 
 def hero_health(screen, i):
@@ -47,10 +66,11 @@ def select_position(screen, i, role, name):
     candidates = []
     for stem,art in screen._unit_art(role,name):
         score,point = screen._portrait_hit(i,art)
+        threshold = screen._threshold(role, stem)
         if stem.endswith("__imgxml"):
-            if score >= .84:
+            if score >= threshold:
                 candidates.append((score,(CARD_X[i],670)))
-        elif score >= .72:
+        elif score >= threshold:
             candidates.append((score,point))
     return max(candidates,key=lambda hit:hit[0],default=(-1.,None))[1]
 
@@ -85,26 +105,25 @@ def deck(screen, *, allow_empty=False):
         filled = any(saturated[j:j+6].mean()>.62 for j in (0,3,6,9,12))
         depleted = allow_empty and not filled and screen._zero_badge(i)
         scores = {}
-        counted = None
+        counted = (screen.troop_count(i) or 0) > 0 if not filled and not depleted else None
         for (role,stem),art in screen.catalog.items():
             key = role,screen._unit_name(stem)
             score = screen._portrait(i,art)
             if stem.endswith("__imgxml"):
-                if score < .84:
+                if score < screen._threshold(role, stem):
                     continue
                 if not filled:
                     if role not in ("troops","spells"):
                         continue
                     # Ice Wizard's pale card top fails the color gate even at x17.
                     # A strong portrait and readable positive badge establish a live card.
-                    if not depleted:
-                        if counted is None:
-                            counted = (screen.troop_count(i) or 0) > 0
-                        if not counted:
-                            continue
+                    if not depleted and not counted:
+                        continue
             scores[key] = max(scores.get(key,-1.),score)
         scored = sorted(((score,role,name) for (role,name),score in scores.items()),reverse=True)
-        if not scored or scored[0][0]<.79:
+        # Viền trắng ô đang chọn che nền thẻ, điểm chân dung giảm nhẹ nhưng số lượng vẫn đọc được.
+        minimum = .72 if screen.selected(i) and counted else .79
+        if not scored or scored[0][0]<minimum:
             if filled or counted:
                 cards.append((i,"unknown",f"slot {i+1}"))
             continue
@@ -118,7 +137,7 @@ def deck(screen, *, allow_empty=False):
     if not cards and not allow_empty:
         raise RuntimeError("Chưa nhận ra quân trong thanh triển khai.")
     log.info("AttackBar ms=%.2f", (perf_counter()-began)*1000)
-    return sorted(cards,key=lambda c:("troops","heroes","spells","unknown").index(c[1]))
+    return sorted(cards,key=lambda c:ROLE_ORDER.index(c[1]) if c[1] in ROLE_ORDER else len(ROLE_ORDER))
 
 def deployed_portrait(screen, i):
     """Sao chép vùng chân dung để đối chiếu tướng đã xác minh khi ô dịch vị trí."""
@@ -156,7 +175,7 @@ def remaining_cards(screen, verified_heroes, verified_hero_slots=()):
 
 def known(screen,i,role,name):
     """Kiểm chứng tên quân, tướng hoặc phép bằng các mẫu chân dung phù hợp vai trò."""
-    return any(screen._portrait(i,art)>=(.84 if stem.endswith("__imgxml") else .72)
+    return any(screen._portrait(i,art) >= screen._threshold(role, stem)
                for stem,art in screen._unit_art(role,name))
 
 def reward_target(screen):
@@ -227,18 +246,17 @@ def troop_count(screen, i):
     roi = (max(0,x-5),632,right,655)
     positive_roi = None
     # Selected badges enlarge the x glyph; the quantity still needs OCR agreement.
-    if anchor := screen.locate("troop_amount_x", (x-30,632,x+28,655), .84 if selected_card else .90):
+    # Viền trắng ô đang chọn làm mẫu chữ x mờ hơn (điểm thật ~0.78) nên hạ ngưỡng riêng.
+    if anchor := screen.locate("troop_amount_x", (x-30,632,x+28,655), .76 if selected_card else .90):
         u,v = anchor
-        # Compact 860x732 badges are spaced 74 px; stop before the bright rim.
-        # A badge shifted right still needs room for one complete digit.
-        stop = min(x+35, 90+74*i)
-        if stop-u-3 < 12:
-            stop = right if right-u-3 >= 10 else x+35
-        positive_roi = (u+3,v-9,stop,v+8)
+        # Dừng ở mép phải ô hiện tại (đã loại viền chọn) để không cắt chữ số hoặc sang ô kế.
+        positive_roi = (u+3,v-9,right,v+8)
     if not screen.remaining(i):
         # Ice Minion x18 can be paler than the live-card color gate. Require
         # the exact portrait and agreement of both positive-count profiles.
-        if positive_roi and screen.gray is not None and any(screen._portrait(i, art) >= .90
+        # Viền chọn trắng hạ điểm chân dung Ice Minion còn ~0.89 nên hạ ngưỡng riêng.
+        ice_min = .86 if selected_card else .90
+        if positive_roi and screen.gray is not None and any(screen._portrait(i, art) >= ice_min
                for _, art in screen._unit_art("troops", "event_ice_minion")):
             value = screen.ocr_text(positive_roi, "coc-t-b")
             if (value.isascii() and value.isdigit() and 1 <= int(value) <= 999

@@ -6,12 +6,16 @@ from time import perf_counter_ns
 
 from state.session import Session
 from system.clock import now, wall_now
+from features.all_troops import canonical
 from features.deploy import deploy, skip_card
 from features.search import search_step
 from features.reward import ARMY_BAR, CHEST_STATES, handle_chest, handle_reward
+from features.troop_batch import BATCH_SIZE, TAP_GAP_MS
+from vision.evidence import plan_layers
 
 log = logging.getLogger("coc.ATTACK")
 BATTLE_HUD = (0, 532, 860, 727)
+RESULT_BOX = (160, 115, 700, 625)
 BATTLE_LIMIT = 225
 HOME_ACTIONS = {
     "HOME_WELCOME": ((440, 540), "Dismiss welcome back notice", ("HOME",)),
@@ -33,9 +37,20 @@ class Pending:
 class Attack:
     """Điều phối Battle thường từ làng đến về làng, giữ hạn mức và kết quả đã xác minh."""
     def __init__(self, vision, controller=None, limit=None, clock=now, reward_currency=False, loot_min=None, zoom_out=None, storage=None, search_only=False, loot_mode="and", *, session=None, repeat_search=False, total_search_limit=None,
-                 ignore_reached=True, stop_when_reached=True):
-        """Khởi tạo trạng thái phiên, giới hạn tìm trận và cách nhận thưởng, điều kiện tài nguyên và bộ đếm OCR trinh sát."""
+                 ignore_reached=True, stop_when_reached=True, sides_mode="single",
+                 batch_size=BATCH_SIZE, tap_gap_ms=TAP_GAP_MS):
+        """Khởi tạo trạng thái phiên, giới hạn tìm trận, cách nhận thưởng/AllTroops và bộ đếm OCR."""
         self.vision, self.controller, self.limit, self.clock = vision, controller, limit, clock
+        self.sides_mode = sides_mode if sides_mode in ("single", "two", "three", "all") else "single"
+        self.batch_size = max(1, min(16, int(batch_size)))
+        self.tap_gap_ms = max(0, min(100, int(tap_gap_ms)))
+        self.plan_entries, self.wave_meta, self.hero_drops, self.spell_drops = [], [], [], []
+        self.hero_anchor = self.event_spec = self.prepare_since = None
+        self.army_snapshot, self.snapshot_counts = [], {}
+        self.planned_waves, self.planned_indices = {}, {}
+        self.prepared = False
+        self.evidence_saved = set()
+        self.metrics = {}
         self.zoom_out, self.storage = zoom_out, storage
         self.search_only = search_only
         self.repeat_search = repeat_search and not search_only
@@ -134,6 +149,53 @@ class Attack:
             self.deployment_verified = True
             self.stats["deployed"] += 1
 
+    def giant_count(self, name):
+        """Lấy số lượng Giant ban đầu trong snapshot PrepareAttack cho SlotsPerEdge động."""
+        key = canonical(name)
+        for item in self.army_snapshot:
+            if item["role"] == "troops" and canonical(item["name"]) == key and item["count"]:
+                return item["count"]
+        return None
+
+    def save_plan_evidence(self, name="07_troop_deployment"):
+        """Vẽ kế hoạch/tiến độ thả quân, hướng đi, điểm Hero/CC/phép/Rage theo trạng thái."""
+        if getattr(self.vision, "evidence_dir", None) is None:
+            return
+        geo = getattr(self.vision, "geometry", None)
+        marks, arrows, texts = plan_layers(self.plan_entries, self.wave_meta, self.hero_drops,
+                                           self.spell_drops, self.rage_used)
+        self.vision.map_evidence(self.started, name,
+                                 sides=geo.sides if geo is not None and hasattr(geo, "sides") else None,
+                                 marks=marks, arrows=arrows, texts=texts)
+
+    def _log_bench(self, frame_id):
+        """Ghi số liệu hiệu năng thực đo của trận: ONNX, chuẩn bị, batch, OCR, MEMUC, còn lại."""
+        m = self.metrics
+        started = m.get("deploy_started_ns")
+        ended = m.get("deploy_done_ns") or perf_counter_ns()
+        deploy_s = (ended - started) / 1e9 if started else 0.0
+        verified_per_s = self.verified_troops / deploy_s if deploy_s > 0 else 0.0
+        memuc = None
+        calls = getattr(self.controller, "memuc_calls", None) if self.controller else None
+        if isinstance(calls, int) and isinstance(m.get("memuc_start"), int):
+            memuc = calls - m["memuc_start"]
+        ocr_end = getattr(self.vision, "ocr_calls", None)
+        ocr = (ocr_end - m["ocr_start"] if isinstance(ocr_end, int)
+               and isinstance(m.get("ocr_start"), int) else None)
+        remaining = m.get("final_remaining")
+        if remaining is None and m.get("remaining_unreadable"):
+            remaining = f"unreadable={m['remaining_unreadable']}"
+        log.info("[BENCH] battle=%d frame=%d deploy_s=%.3f onnx_ms=%.2f geom_ms=%.2f prepare_ms=%.2f "
+                 "planning_ms=%.2f selection_ms=%.2f batch_exec_ms=%.2f verify_ocr_ms=%.2f "
+                 "verified_troops=%d verified_per_s=%.2f batches=%d waves=%d taps_sent=%d "
+                 "memuc_processes=%s screenshots=%d ocr_calls=%s remaining=%s reward_interrupts=%d",
+                 self.started, frame_id, deploy_s, m["onnx_ms"], m["geometry_total_ms"],
+                 m["prepare_ms"], m["planning_ms"], m["selection_ms"], m["batch_exec_ms"],
+                 m["verify_ocr_ms"], self.verified_troops, verified_per_s, m["batches"], m["waves"],
+                 m["taps_sent"], "N/A" if memuc is None else memuc, m["frames"],
+                 "N/A" if ocr is None else ocr, "N/A" if remaining is None else remaining,
+                 m["reward_interrupts"])
+
     def log_summary(self):
         """Chốt trận đang đánh nếu phiên dừng sớm và ghi cùng số liệu mà GUI dùng."""
         if self.active and self.deployment_verified:
@@ -157,11 +219,23 @@ class Attack:
         if self.troop_group:
             self.troop_group.interrupted = True
             self.troop_group.probe = None
-            self.troop_group.verify_by = self.clock() + .65
         self.points = self.deck_probe = self.selected_card = None
         self.count_unread_since = self.loot_probe = self.loot_since = None
         self.rechecked_zone = False
         self.since = self.clock()
+        if self.prepared and self.drops == 0 and self.troop_group is None:
+            self.prepared = False
+            self.deck = None
+            self.deck_probe = None
+            self.prepare_since = None
+            self.planned_waves, self.planned_indices = {}, {}
+            self.snapshot_counts = {}
+            self.plan_entries, self.wave_meta = [], []
+            self.hero_drops, self.spell_drops = [], []
+            self.evidence_saved = set()
+            self.prepared = False
+        elif self.prepared:
+            self.planned_waves, self.planned_indices = {}, {}
         if self.storage:
             self.storage.fresh()
         if self.screen == "HOME":
@@ -179,6 +253,7 @@ class Attack:
         if frame.id <= self.last_id:
             return False
         self.last_id = frame.id
+        self.metrics["frames"] += 1
         if self.hwnd is not None and frame.hwnd != self.hwnd:
             self.fresh()
             self.verified_hero_slots.clear()
@@ -210,6 +285,13 @@ class Attack:
                     self.storage.suspend_ocr()
         if not self.controller or cancelled():
             return False
+        if (self.active and state in ("OPPONENT_FOUND", "IN_BATTLE")
+                and self.metrics["deploy_started_ns"] is None):
+            self.metrics["deploy_started_ns"] = perf_counter_ns()
+            ocr_now = getattr(self.vision, "ocr_calls", None)
+            self.metrics["ocr_start"] = ocr_now if isinstance(ocr_now, int) else None
+            calls = getattr(self.controller, "memuc_calls", None)
+            self.metrics["memuc_start"] = calls if isinstance(calls, int) else None
         # Giới hạn 0 không cho phép bất kỳ thao tác Battle nào, kể cả ở ARMY_CONFIRM.
         if self.limit == 0 and state not in ("HOME", "HOME_WELCOME"):
             return False
@@ -224,7 +306,7 @@ class Attack:
         if self.recovering_at is not None and state in ("IN_BATTLE", "BATTLE_RESULT", "HOME"):
             log.info("Battle recovery verified %s in %.3f s.", state, tick-self.recovering_at)
             self.vision.evidence(self.started, f"recovery_after_{frame.id}",
-                                 BATTLE_HUD if state == "IN_BATTLE" else (365, 566, 497, 616)
+                                 BATTLE_HUD if state == "IN_BATTLE" else RESULT_BOX
                                  if state == "BATTLE_RESULT" else (21, 695, 89, 719))
             self.recovering_at = None
             if state == "IN_BATTLE" and self.deck is not None:
@@ -263,16 +345,18 @@ class Attack:
             deploy(self, state, frame, cancelled)
         elif state == "BATTLE_RESULT" and self.active:
             if (self.event_reward or not self.army_scanned or not self.verified_troops
-                    or self.unresolved_cards or self.card < len(self.deck or ())):
+                    or self.unresolved_cards or self.troop_group is not None
+                    or self.card < len(self.deck or ())):
                 self.degraded = True
                 log.warning("Incomplete deployment: verified troops=%d, slots=%d/%d, pending event=%s",
                             self.verified_troops,self.card,len(self.deck or ()),bool(self.event_reward))
                 log.warning("Final army scan complete=%s; unresolved=%s",
                             self.army_scanned,sorted(self.unresolved_cards))
-            self.vision.evidence(self.started, "battle_result", (365, 566, 497, 616))
+            self.vision.evidence(self.started, "12_battle_result", RESULT_BOX)
+            self._log_bench(frame.id)
             self.results = True
             if self.degraded:
-                self.vision.evidence(self.started, f"partial_result_{frame.id}", (365, 566, 497, 616))
+                self.vision.evidence(self.started, f"partial_result_{frame.id}", RESULT_BOX)
             self._send(frame,cancelled,self.vision.return_button,"Trở về làng",lambda s:s=="HOME" or s in CHEST_STATES or s in HOME_ACTIONS,18)
         elif state in ("SEARCHING","LOADING","UNKNOWN"):
             if tick-self.since > {"SEARCHING":60,"LOADING":20,"UNKNOWN":8}[state]:
@@ -344,6 +428,7 @@ class Attack:
         self.points = self.deck = self.deck_probe = self.selected_card = None
         self.zoom_probe = self.retry_card = self.count_unread_since = None
         self.engaged_at = self.recovering_at = self.event_reward = None
+        self.retry_card = None
         # Smart Farm ghi cả verdict OCR của đối thủ ngay cả khi không còn ngưỡng tối thiểu.
         self.loot_ok = not self.farm_targets and not any(self.effective_loot.values())
         self.loot_probe = self.loot_since = None
@@ -354,6 +439,20 @@ class Attack:
         self.verified_heroes.clear()
         self.verified_hero_slots.clear()
         self.unresolved_cards.clear()
+        self.plan_entries, self.wave_meta, self.hero_drops, self.spell_drops = [], [], [], []
+        self.hero_anchor = self.event_spec = self.prepare_since = None
+        self.army_snapshot, self.snapshot_counts = [], {}
+        self.planned_waves, self.planned_indices = {}, {}
+        self.prepared = False
+        self.evidence_saved = set()
+        self.metrics = {
+            "onnx_ms": 0.0, "geometry_total_ms": 0.0, "prepare_ms": 0.0, "planning_ms": 0.0,
+            "selection_ms": 0.0, "batch_exec_ms": 0.0, "verify_ocr_ms": 0.0,
+            "batches": 0, "waves": 0, "taps_sent": 0, "verified_batches": 0, "frames": 0,
+            "deploy_started_ns": None, "deploy_done_ns": None, "ocr_start": None, "memuc_start": None,
+            "final_remaining": None, "remaining_unreadable": 0, "reward_interrupts": 0,
+        }
+        self.selection_started = perf_counter_ns()
 
     def _wait_for_action(self, state, frame, tick):
         """Kiểm chứng lệnh trên frame mới; chặn thao tác mới khi còn đợi hoặc đã quá hạn."""
@@ -406,8 +505,8 @@ class Attack:
         if self.troop_group:
             return  # Xác minh số đã gửi, không phát lại kế hoạch cũ.
         # Đã quét xong và không còn thao tác hay phần thưởng chưa xác minh: không hủy chứng cứ cũ.
-        if self.army_scanned and not self.unresolved_cards and not self.event_reward and not self.reward_wait:
-            return
+        if self.army_scanned and not self.event_reward and not self.reward_wait:
+            return  # A transient HUD loss does not renew the final scan budget.
         self.army_scanned = False
         if self.card < len(self.deck):
             slot, role, name = self.deck[self.card]
